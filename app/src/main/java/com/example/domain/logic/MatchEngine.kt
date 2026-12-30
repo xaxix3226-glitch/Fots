@@ -42,11 +42,13 @@ class MatchEngine(
   private val commentary: TournamentCommentary,
   private val specialSkills: List<SpecialSkill>,
   private val injuryDefinitions: List<InjuryDefinition>,
+  /** Generate moments randomly and let them flow on, instead of drawing from [moments]. */
+  private val randomMoments: Boolean = false,
 ) {
   private val momentById: Map<String, MatchMoment> = moments.associateBy { it.id }
   private val skillById: Map<String, SpecialSkill> = specialSkills.associateBy { it.id }
 
-  fun getMomentById(id: String): MatchMoment? = momentById[id]
+  fun getMomentById(id: String): MatchMoment? = momentById[id] ?: MomentGenerator.moment(id)
 
   fun startMatch(
     matchId: String,
@@ -174,7 +176,7 @@ class MatchEngine(
 
   fun currentMoment(state: ActiveMatchState): MatchMoment? {
     if (state.finished || state.currentIndex !in state.schedule.indices) return null
-    return momentById[state.schedule[state.currentIndex].momentId]
+    return getMomentById(state.schedule[state.currentIndex].momentId)
   }
 
   /**
@@ -184,7 +186,7 @@ class MatchEngine(
     if (state.finished || state.phase != MatchPhase.LIVE) return null
     val scheduled = state.schedule.getOrNull(state.currentIndex) ?: return null
     if (scheduled.minute > state.displayMinute) return null
-    return momentById[scheduled.momentId]
+    return getMomentById(scheduled.momentId)
   }
 
   /**
@@ -332,6 +334,8 @@ class MatchEngine(
           val wantBig = workRng.nextDouble() < bigChance
           val chosen =
             when {
+              randomMoments ->
+                getMomentById(MomentGenerator.opening(state.positionGroup, wantBig, workRng))!! to wantBig
               wantBig && bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
               smallPool.isNotEmpty() -> smallPool.removeAt(smallPool.lastIndex) to false
               bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
@@ -440,7 +444,7 @@ class MatchEngine(
     val workingState = if (state.phase == MatchPhase.PRE_MATCH) kickOff(state) else state
     val scheduled = workingState.schedule[workingState.currentIndex]
     val moment =
-      momentById[scheduled.momentId]
+      getMomentById(scheduled.momentId)
         ?: return workingState.copy(currentIndex = workingState.currentIndex + 1)
     val safeChoiceIndex = choiceIndex.coerceIn(0, moment.choices.lastIndex)
     val choice = moment.choices[safeChoiceIndex]
@@ -532,7 +536,11 @@ class MatchEngine(
       if (succeeded && !workingState.positionGroup.isDefensive) {
         teamGoals += 1
         newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalFor))
-        if (choice.label in ASSIST_BIG_CHOICE_LABELS) {
+        val isGenerated = moment.id !in momentById
+        val isAssist =
+          if (isGenerated) MomentGenerator.isAssist(moment.id, choice.label)
+          else choice.label in ASSIST_BIG_CHOICE_LABELS
+        if (isAssist) {
           assists += 1
         } else {
           goalsScored += 1
@@ -545,9 +553,9 @@ class MatchEngine(
 
     // Tackles won (outfield) / Saves (GK)
     if (succeeded) {
-      if (workingState.positionGroup == MomentGroup.GK && moment.id in GK_SAVE_MOMENT_IDS) {
+      if (workingState.positionGroup == MomentGroup.GK && (moment.id in GK_SAVE_MOMENT_IDS || MomentGenerator.isStop(moment.id))) {
         savesMade += 1
-      } else if (workingState.positionGroup != MomentGroup.GK && moment.id in DEFENDING_TACKLING_MOMENT_IDS) {
+      } else if (workingState.positionGroup != MomentGroup.GK && (moment.id in DEFENDING_TACKLING_MOMENT_IDS || MomentGenerator.isStop(moment.id))) {
         tacklesWon += 1
       }
     }
@@ -556,7 +564,15 @@ class MatchEngine(
     // Small attacking success (ATT, WIDE, MID) -> 30% unused big moment from same group.
     // Small defensive/GK failure (DEF, GK) -> 30% unused big moment from same group.
     val updatedSchedule = workingState.schedule.toMutableList()
-    if (!scheduled.isBig && moment.size == MomentSize.S) {
+    if (moment.id !in momentById) {
+      val chainRng = Random(workingState.seed xor ((workingState.currentIndex + 1L) * 0xBF58476D1CE4E5B9UL.toLong()) xor 0x434841494EL)
+      MomentGenerator.followUp(moment.id, choice.label, succeeded, chainRng)?.let { next ->
+        updatedSchedule.add(
+          workingState.currentIndex + 1,
+          ScheduledMatchMoment(momentId = next.id, minute = scheduled.minute, isBig = next.isBig, isChained = true),
+        )
+      }
+    } else if (!scheduled.isBig && moment.size == MomentSize.S) {
       val chainEligible =
         if (workingState.positionGroup in ATTACKING_CHAIN_GROUPS) succeeded
         else !succeeded
@@ -846,6 +862,7 @@ class MatchEngine(
       val wantBig = rng.nextDouble() < bigChance
       val chosen =
         when {
+          randomMoments -> getMomentById(MomentGenerator.opening(group, wantBig, rng))!! to wantBig
           wantBig && bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
           smallPool.isNotEmpty() -> smallPool.removeAt(smallPool.lastIndex) to false
           bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true

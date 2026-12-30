@@ -214,6 +214,7 @@ class MainViewModel(
           commentary = tournamentCatalog.commentary,
           specialSkills = skills,
           injuryDefinitions = injuryDefinitions,
+          randomMoments = true,
         )
       matchEngine = engine
       val s7 =
