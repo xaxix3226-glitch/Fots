@@ -61,7 +61,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: ./gradlew testReleaseUnitTest assembleRelease --no-configuration-cache
+        run: ./gradlew testDebugUnitTest assembleRelease --no-configuration-cache
 
       - name: Check the APK can update the last release
         env:
