@@ -1,0 +1,1112 @@
+package com.example.data.json
+
+import com.example.domain.model.CURRENT_SAVE_SCHEMA_VERSION
+import com.example.domain.model.NationHometowns
+import com.squareup.moshi.JsonDataException
+import com.squareup.moshi.JsonEncodingException
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.JsonWriter
+import okio.Buffer
+
+sealed interface MigrationResult {
+  data class Ready(val json: String, val originalVersion: Int) : MigrationResult
+  data class Failed(val reason: String) : MigrationResult
+}
+
+/**
+ * Sequential migration step that upgrades a raw JSON object from [fromVersion]
+ * to [fromVersion + 1]. Future stages append steps here.
+ */
+interface SaveMigrationStep {
+  val fromVersion: Int
+  fun migrate(rawJson: String): String
+
+  companion object {
+    operator fun invoke(
+      fromVersion: Int,
+      block: (String) -> String,
+    ): SaveMigrationStep = object : SaveMigrationStep {
+      override val fromVersion: Int = fromVersion
+      override fun migrate(rawJson: String): String = block(rawJson)
+    }
+  }
+}
+
+/**
+ * Default v1 -> v2 migration:
+ * - Updates schemaVersion to 2.
+ * - Adds rerollUsed = false (Stage 1 saves predated the Reveal/Reroll flow).
+ * - Adds revealCompleted = true (existing Stage 1 saves go straight to the Stage 3 screen).
+ */
+val MigrationV1ToV2: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 1) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    reader.use { r ->
+      writer.use { w ->
+        var hasRerollUsed = false
+        var hasRevealCompleted = false
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(2)
+            }
+            "rerollUsed" -> {
+              hasRerollUsed = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            "revealCompleted" -> {
+              hasRevealCompleted = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if (!hasRerollUsed) {
+          w.name("rerollUsed").value(false)
+        }
+        if (!hasRevealCompleted) {
+          w.name("revealCompleted").value(true)
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private fun copyJsonValue(reader: JsonReader, writer: JsonWriter) {
+  when (reader.peek()) {
+    JsonReader.Token.BEGIN_ARRAY -> {
+      reader.beginArray()
+      writer.beginArray()
+      while (reader.hasNext()) copyJsonValue(reader, writer)
+      writer.endArray()
+      reader.endArray()
+    }
+    JsonReader.Token.BEGIN_OBJECT -> {
+      reader.beginObject()
+      writer.beginObject()
+      while (reader.hasNext()) {
+        writer.name(reader.nextName())
+        copyJsonValue(reader, writer)
+      }
+      writer.endObject()
+      reader.endObject()
+    }
+    JsonReader.Token.STRING -> writer.value(reader.nextString())
+    JsonReader.Token.NUMBER -> {
+      val raw = reader.nextString()
+      val asLong = raw.toLongOrNull()
+      if (asLong != null) {
+        writer.value(asLong)
+      } else {
+        writer.value(raw.toDouble())
+      }
+    }
+    JsonReader.Token.BOOLEAN -> writer.value(reader.nextBoolean())
+    JsonReader.Token.NULL -> {
+      reader.nextNull<Unit>()
+      writer.nullValue()
+    }
+    else -> throw JsonDataException("Unexpected JSON token: ${reader.peek()}")
+  }
+}
+
+private val LEGACY_SKILL_ID_RENAMES: Map<String, String> =
+  mapOf(
+    "natural_finisher" to "clinical",
+    "aerial_predator" to "sky_king",
+    "elasticity" to "ankle_breaker",
+    "natural_leader" to "born_leader",
+    "defensive_instinct" to "mind_reader",
+  )
+
+/**
+ * v2 -> v3 migration:
+ * - Updates schemaVersion to 3.
+ * - Renames legacy specialSkill IDs inside player.specialSkills without changing attributes.
+ */
+val MigrationV2ToV3: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 2) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(3)
+            }
+            "player" -> {
+              w.name("player")
+              copyPlayerWithRenamedSkills(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private fun copyPlayerWithRenamedSkills(reader: JsonReader, writer: JsonWriter) {
+  reader.beginObject()
+  writer.beginObject()
+  while (reader.hasNext()) {
+    val fieldName = reader.nextName()
+    writer.name(fieldName)
+    if (fieldName == "specialSkills" && reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+      reader.beginArray()
+      writer.beginArray()
+      while (reader.hasNext()) {
+        if (reader.peek() == JsonReader.Token.STRING) {
+          val oldId = reader.nextString()
+          writer.value(LEGACY_SKILL_ID_RENAMES[oldId] ?: oldId)
+        } else {
+          copyJsonValue(reader, writer)
+        }
+      }
+      writer.endArray()
+      reader.endArray()
+    } else {
+      copyJsonValue(reader, writer)
+    }
+  }
+  writer.endObject()
+  reader.endObject()
+}
+
+/**
+ * v3 -> v4 migration:
+ * - Updates schemaVersion to 4.
+ * - Adds respinUsed = false.
+ * - Adds wheelAccepted = (player.academyTier != null) so existing saves with an academy go straight
+ *   to the Career screen while saves without one go to the starting spin wheel.
+ */
+val MigrationV3ToV4: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 3) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    var hasRespinUsed = false
+    var hasWheelAccepted = false
+    var hasAssignedAcademy = false
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(4)
+            }
+            "respinUsed" -> {
+              hasRespinUsed = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            "wheelAccepted" -> {
+              hasWheelAccepted = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            "player" -> {
+              w.name("player")
+              hasAssignedAcademy = copyPlayerInspectingAcademy(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if (!hasRespinUsed) {
+          w.name("respinUsed").value(false)
+        }
+        if (!hasWheelAccepted) {
+          w.name("wheelAccepted").value(hasAssignedAcademy)
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private fun copyPlayerInspectingAcademy(reader: JsonReader, writer: JsonWriter): Boolean {
+  var assigned = false
+  reader.beginObject()
+  writer.beginObject()
+  while (reader.hasNext()) {
+    val fieldName = reader.nextName()
+    writer.name(fieldName)
+    if (fieldName == "academyTier") {
+      assigned = reader.peek() != JsonReader.Token.NULL
+    }
+    copyJsonValue(reader, writer)
+  }
+  writer.endObject()
+  reader.endObject()
+  return assigned
+}
+
+/**
+ * v4 -> v5 migration:
+ * - Updates schemaVersion to 5.
+ * - Adds default trainingPlan (16 Rest slots, Normal intensities, no specialisation).
+ * - Adds empty neglectStreaks, null lastMonthReport, and showingMonthReport = false.
+ */
+val MigrationV4ToV5: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 4) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    var hasTrainingPlan = false
+    var hasNeglectStreaks = false
+    var hasLastMonthReport = false
+    var hasShowingMonthReport = false
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(5)
+            }
+            "trainingPlan" -> {
+              hasTrainingPlan = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            "neglectStreaks" -> {
+              hasNeglectStreaks = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            "lastMonthReport" -> {
+              hasLastMonthReport = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            "showingMonthReport" -> {
+              hasShowingMonthReport = true
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if (!hasTrainingPlan) {
+          w.name("trainingPlan").beginObject()
+          w.name("slots").beginArray()
+          repeat(16) { w.nullValue() }
+          w.endArray()
+          w.name("groupIntensities").beginObject().endObject()
+          w.name("specialisedGroup").nullValue()
+          w.endObject()
+        }
+        if (!hasNeglectStreaks) {
+          w.name("neglectStreaks").beginObject().endObject()
+        }
+        if (!hasLastMonthReport) {
+          w.name("lastMonthReport").nullValue()
+        }
+        if (!hasShowingMonthReport) {
+          w.name("showingMonthReport").value(false)
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * v5 -> v6 migration:
+ * - Updates schemaVersion to 6.
+ * - Converts legacy trainingPlan.slots entries from null / "GROUP" strings
+ *   to { "type": "REST", "group": null } / { "type": "TRAIN", "group": "GROUP" }.
+ * - Adds default Stage 6 fields if missing.
+ */
+val MigrationV5ToV6: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 5) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(6)
+            }
+            "trainingPlan" -> {
+              w.name("trainingPlan")
+              copyTrainingPlanV5ToV6(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("recentMatchRatings" !in present) {
+          w.name("recentMatchRatings").beginArray().endArray()
+        }
+        if ("daysSinceLastMatch" !in present) {
+          w.name("daysSinceLastMatch").value(0)
+        }
+        if ("schoolFractionCarry" !in present) {
+          w.name("schoolFractionCarry").value(0.0)
+        }
+        if ("tournamentsBlockedBySchool" !in present) {
+          w.name("tournamentsBlockedBySchool").value(false)
+        }
+        if ("activeJobId" !in present) {
+          w.name("activeJobId").nullValue()
+        }
+        if ("jobOffers" !in present) {
+          w.name("jobOffers").beginArray().endArray()
+        }
+        if ("tournamentOffers" !in present) {
+          w.name("tournamentOffers").beginArray().endArray()
+        }
+        if ("activeTournament" !in present) {
+          w.name("activeTournament").nullValue()
+        }
+        if ("activeTournamentMatch" !in present) {
+          w.name("activeTournamentMatch").nullValue()
+        }
+        if ("activeMonthRun" !in present) {
+          w.name("activeMonthRun").nullValue()
+        }
+        if ("bigMomentTimerEnabled" !in present) {
+          w.name("bigMomentTimerEnabled").value(false)
+        }
+        if ("offersInitializedForDate" !in present) {
+          w.name("offersInitializedForDate").nullValue()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private fun copyTrainingPlanV5ToV6(reader: JsonReader, writer: JsonWriter) {
+  reader.beginObject()
+  writer.beginObject()
+  while (reader.hasNext()) {
+    val fieldName = reader.nextName()
+    writer.name(fieldName)
+    if (fieldName == "slots" && reader.peek() == JsonReader.Token.BEGIN_ARRAY) {
+      reader.beginArray()
+      writer.beginArray()
+      while (reader.hasNext()) {
+        when (reader.peek()) {
+          JsonReader.Token.NULL -> {
+            reader.nextNull<Unit>()
+            writer.beginObject()
+            writer.name("type").value("REST")
+            writer.name("group").nullValue()
+            writer.endObject()
+          }
+          JsonReader.Token.STRING -> {
+            val groupName = reader.nextString()
+            writer.beginObject()
+            writer.name("type").value("TRAIN")
+            writer.name("group").value(groupName)
+            writer.endObject()
+          }
+          else -> copyJsonValue(reader, writer)
+        }
+      }
+      writer.endArray()
+      reader.endArray()
+    } else {
+      copyJsonValue(reader, writer)
+    }
+  }
+  writer.endObject()
+  reader.endObject()
+}
+
+/**
+ * v6 -> v7 migration:
+ * - Updates schemaVersion to 7.
+ * - Adds default Stage 7 fields if missing. Club ID is backfilled from academyTier on load.
+ */
+val MigrationV6ToV7: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 6) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(7)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("clubId" !in present) w.name("clubId").nullValue()
+        if ("coachTrust" !in present) w.name("coachTrust").value(50)
+        if ("teammateHarmony" !in present) w.name("teammateHarmony").value(50)
+        if ("academyWarningActive" !in present) w.name("academyWarningActive").value(false)
+        if ("lastClubAgeGroup" !in present) w.name("lastClubAgeGroup").nullValue()
+        if ("openTrials" !in present) w.name("openTrials").beginArray().endArray()
+        if ("trialInvites" !in present) w.name("trialInvites").beginArray().endArray()
+        if ("trialCooldowns" !in present) w.name("trialCooldowns").beginObject().endObject()
+        if ("academyOffers" !in present) w.name("academyOffers").beginArray().endArray()
+        if ("proContractOffer" !in present) w.name("proContractOffer").nullValue()
+        if ("proPromiseClubId" !in present) w.name("proPromiseClubId").nullValue()
+        if ("foreignWatchlist" !in present) w.name("foreignWatchlist").beginArray().endArray()
+        if ("age15OpenTrialGranted" !in present) w.name("age15OpenTrialGranted").value(false)
+        if ("activeTrial" !in present) w.name("activeTrial").nullValue()
+        if ("signedProContract" !in present) w.name("signedProContract").nullValue()
+        if ("totalMatchesPlayed" !in present) w.name("totalMatchesPlayed").value(0)
+        if ("totalTrophiesWon" !in present) w.name("totalTrophiesWon").value(0)
+        if ("bestMatchRating" !in present) w.name("bestMatchRating").value(0.0)
+        if ("scoutNotices" !in present) w.name("scoutNotices").beginArray().endArray()
+        if ("lastSeasonYearChecked" !in present) w.name("lastSeasonYearChecked").nullValue()
+        if ("offersV7InitializedForDate" !in present) w.name("offersV7InitializedForDate").nullValue()
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * v7 -> v8 migration:
+ * - Updates schemaVersion to 8.
+ * - Adds default Stage 8 fields if missing (empty seenScenarioIds, empty followUpQueue,
+ *   null activeScenario, nextMatchSuccessMod = 0, null scenarioRolledForDate).
+ */
+val MigrationV7ToV8: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 7) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(8)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("seenScenarioIds" !in present) w.name("seenScenarioIds").beginArray().endArray()
+        if ("followUpQueue" !in present) w.name("followUpQueue").beginArray().endArray()
+        if ("activeScenario" !in present) w.name("activeScenario").nullValue()
+        if ("nextMatchSuccessMod" !in present) w.name("nextMatchSuccessMod").value(0)
+        if ("scenarioRolledForDate" !in present) w.name("scenarioRolledForDate").nullValue()
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * v8 -> v9 migration:
+ * - Updates schemaVersion to 9.
+ * - Splits player.name at the first space into firstName and lastName.
+ *   Single-word names migrate to firstName = name, lastName = "".
+ */
+val MigrationV8ToV9: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 8) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(9)
+            }
+            "player" -> {
+              w.name("player")
+              r.beginObject()
+              w.beginObject()
+              val playerPresent = mutableSetOf<String>()
+              var legacyName: String? = null
+              while (r.hasNext()) {
+                val pKey = r.nextName()
+                playerPresent.add(pKey)
+                when (pKey) {
+                  "name" -> {
+                    legacyName = r.nextString()
+                  }
+                  else -> {
+                    w.name(pKey)
+                    copyJsonValue(r, w)
+                  }
+                }
+              }
+              if (legacyName != null && "firstName" !in playerPresent) {
+                val trimmed = legacyName.trim()
+                val spaceIdx = trimmed.indexOf(' ')
+                val first = if (spaceIdx >= 0) trimmed.substring(0, spaceIdx) else trimmed
+                val last = if (spaceIdx >= 0) trimmed.substring(spaceIdx + 1).trim() else ""
+                w.name("firstName").value(first)
+                if ("lastName" !in playerPresent) {
+                  w.name("lastName").value(last)
+                }
+              } else if ("lastName" !in playerPresent) {
+                w.name("lastName").value("")
+              }
+              w.endObject()
+              r.endObject()
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * Migration v9 -> v10 (Prompt 11):
+ * - Adds player.hometown (random hometown from the player's nation list if missing/blank).
+ * - Adds customClub (null), clubWheelOptions ([]), and clubWheelCompleted (= wheelAccepted)
+ *   so existing saves keep their current club and skip the club wheel.
+ */
+internal val MigrationV9ToV10: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 9) { inputJson ->
+    val root = Buffer().writeUtf8(inputJson)
+    val output = Buffer()
+    val topKeys = mutableSetOf<String>()
+    var nationalityId: String? = null
+    var wheelAccepted = false
+
+    // Pass 1: inspect nationalityId, wheelAccepted, and top-level keys.
+    JsonReader.of(root.copy()).use { r ->
+      r.beginObject()
+      while (r.hasNext()) {
+        val name = r.nextName()
+        topKeys.add(name)
+        when (name) {
+          "wheelAccepted" -> wheelAccepted = r.nextBoolean()
+          "player" -> {
+            r.beginObject()
+            while (r.hasNext()) {
+              val pKey = r.nextName()
+              if (pKey == "nationalityId") {
+                nationalityId = r.nextString()
+              } else {
+                r.skipValue()
+              }
+            }
+            r.endObject()
+          }
+          else -> r.skipValue()
+        }
+      }
+      r.endObject()
+    }
+
+    val hometownChoices = nationalityId?.let { NationHometowns.forNation(it) }.orEmpty()
+    val fallbackHometown =
+      if (hometownChoices.isNotEmpty()) {
+        hometownChoices[kotlin.random.Random.nextInt(hometownChoices.size)]
+      } else {
+        ""
+      }
+
+    // Pass 2: rewrite JSON with schemaVersion 10 and new Prompt 11 fields.
+    JsonReader.of(root).use { r ->
+      JsonWriter.of(output).use { w ->
+        w.serializeNulls = true
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(10)
+            }
+            "player" -> {
+              w.name("player")
+              r.beginObject()
+              w.beginObject()
+              var hasHometown = false
+              while (r.hasNext()) {
+                val pKey = r.nextName()
+                if (pKey == "hometown") {
+                  val existing = if (r.peek() == JsonReader.Token.NULL) {
+                    r.nextNull<Unit>()
+                    ""
+                  } else {
+                    r.nextString()
+                  }
+                  if (existing.isNotBlank()) {
+                    w.name("hometown").value(existing)
+                    hasHometown = true
+                  } else {
+                    w.name("hometown").value(fallbackHometown)
+                    hasHometown = true
+                  }
+                } else {
+                  w.name(pKey)
+                  copyJsonValue(r, w)
+                }
+              }
+              if (!hasHometown) {
+                w.name("hometown").value(fallbackHometown)
+              }
+              w.endObject()
+              r.endObject()
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("customClub" !in topKeys) {
+          w.name("customClub").nullValue()
+        }
+        if ("clubWheelOptions" !in topKeys) {
+          w.name("clubWheelOptions")
+          w.beginArray()
+          w.endArray()
+        }
+        if ("clubWheelCompleted" !in topKeys) {
+          w.name("clubWheelCompleted").value(wheelAccepted)
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * Migration v10 -> v11 (Prompt 12):
+ * - Updates schemaVersion to 11.
+ * - Adds matchFeedSpeed = 1 if missing.
+ * - Upgrades any non-null ActiveMatchState objects (activeTournamentMatch, activeTrial.pendingMatch,
+ *   activeMonthRun.pendingMatch) so v10 mid-match saves resume seamlessly in LIVE or FINISHED phase.
+ */
+internal val MigrationV10ToV11: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 10) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val topKeys = mutableSetOf<String>()
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          topKeys.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(11)
+            }
+            "activeTournamentMatch" -> {
+              w.name("activeTournamentMatch")
+              copyLegacyMatchIfPresent(r, w)
+            }
+            "activeTrial" -> {
+              w.name("activeTrial")
+              copyContainerWithPendingMatch(r, w)
+            }
+            "activeMonthRun" -> {
+              w.name("activeMonthRun")
+              copyContainerWithPendingMatch(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("matchFeedSpeed" !in topKeys) {
+          w.name("matchFeedSpeed").value(1)
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private fun copyContainerWithPendingMatch(reader: JsonReader, writer: JsonWriter) {
+  if (reader.peek() == JsonReader.Token.NULL) {
+    reader.nextNull<Unit>()
+    writer.nullValue()
+    return
+  }
+  reader.beginObject()
+  writer.beginObject()
+  while (reader.hasNext()) {
+    val key = reader.nextName()
+    writer.name(key)
+    if (key == "pendingMatch") {
+      copyLegacyMatchIfPresent(reader, writer)
+    } else {
+      copyJsonValue(reader, writer)
+    }
+  }
+  writer.endObject()
+  reader.endObject()
+}
+
+private fun copyLegacyMatchIfPresent(reader: JsonReader, writer: JsonWriter) {
+  if (reader.peek() == JsonReader.Token.NULL) {
+    reader.nextNull<Unit>()
+    writer.nullValue()
+    return
+  }
+  val present = mutableSetOf<String>()
+  var finishedVal = false
+  var halfTimeVal = false
+  var titleVal = ""
+  reader.beginObject()
+  writer.beginObject()
+  while (reader.hasNext()) {
+    val key = reader.nextName()
+    present.add(key)
+    when (key) {
+      "finished" -> {
+        finishedVal = reader.nextBoolean()
+        writer.name("finished").value(finishedVal)
+      }
+      "halfTimeAnnounced" -> {
+        halfTimeVal = reader.nextBoolean()
+        writer.name("halfTimeAnnounced").value(halfTimeVal)
+      }
+      "title" -> {
+        titleVal = reader.nextString()
+        writer.name("title").value(titleVal)
+      }
+      else -> {
+        writer.name(key)
+        copyJsonValue(reader, writer)
+      }
+    }
+  }
+  if ("phase" !in present) {
+    writer.name("phase").value(if (finishedVal) "FINISHED" else "LIVE")
+  }
+  if ("displayMinute" !in present) {
+    writer.name("displayMinute").value(if (finishedVal) 90 else if (halfTimeVal) 46 else 1)
+  }
+  if ("competitionName" !in present) {
+    writer.name("competitionName").value(titleVal)
+  }
+  writer.endObject()
+  reader.endObject()
+}
+
+/**
+ * Migration v11 -> v12 (Prompt 13):
+ * - Updates schemaVersion to 12.
+ * - Adds proCareer = null if missing. If signedProContract is already present, leaves proCareer
+ *   for ProCareerEngine / Stage7Engine initialization or backfills an initial state.
+ */
+internal val MigrationV11ToV12: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 11) { rawJson ->
+    val root = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val topKeys = mutableSetOf<String>()
+
+    var signedClubId: String? = null
+    var signedTier: String? = null
+    var signedWage = 0L
+    var signedDate: String? = null
+    var hasSignedContract = false
+
+    // Pass 1: inspect signedProContract and top-level keys.
+    JsonReader.of(root.copy()).use { r ->
+      r.beginObject()
+      while (r.hasNext()) {
+        val name = r.nextName()
+        topKeys.add(name)
+        if (name == "signedProContract" && r.peek() != JsonReader.Token.NULL) {
+          hasSignedContract = true
+          r.beginObject()
+          while (r.hasNext()) {
+            when (r.nextName()) {
+              "clubId" -> signedClubId = r.nextString()
+              "tier" -> signedTier = r.nextString()
+              "monthlyWage" -> signedWage = r.nextLong()
+              "signedDate" -> signedDate = r.nextString()
+              else -> r.skipValue()
+            }
+          }
+          r.endObject()
+        } else {
+          r.skipValue()
+        }
+      }
+      r.endObject()
+    }
+
+    JsonReader.of(root).use { r ->
+      JsonWriter.of(output).use { w ->
+        w.serializeNulls = true
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(12)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("proCareer" !in topKeys) {
+          if (hasSignedContract && signedClubId != null && signedDate != null) {
+            val year = signedDate!!.substring(0, 4).toIntOrNull() ?: 2030
+            val month = signedDate!!.substring(5, 7).toIntOrNull() ?: 1
+            val endYear = if (month <= 5) year + 2 else year + 3
+            val startWeek = if (month == 6 || month == 7) 0 else 1
+            val level =
+              when (signedTier) {
+                "A" -> 15
+                "B" -> 12
+                else -> 8
+              }
+            w.name("proCareer").beginObject()
+            w.name("activeClubId").value(signedClubId)
+            w.name("monthlyWage").value(signedWage)
+            w.name("contractEndYear").value(endYear)
+            w.name("role").value("YOUTH")
+            w.name("currentWeek").value(startWeek)
+            w.name("introCompleted").value(false)
+            w.name("weeklySlots").beginArray()
+            repeat(4) {
+              w.beginObject()
+              w.name("type").value("REST")
+              w.name("group").nullValue()
+              w.endObject()
+            }
+            w.endArray()
+            w.name("clubsPlayedFor").beginArray().value(signedClubId).endArray()
+            if (signedTier != null) {
+              w.name("highestTierReached").value(signedTier)
+            } else {
+              w.name("highestTierReached").nullValue()
+            }
+            w.name("highestLevelReached").value(level)
+            w.endObject()
+          } else {
+            w.name("proCareer").nullValue()
+          }
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
+  listOf(
+    MigrationV1ToV2,
+    MigrationV2ToV3,
+    MigrationV3ToV4,
+    MigrationV4ToV5,
+    MigrationV5ToV6,
+    MigrationV6ToV7,
+    MigrationV7ToV8,
+    MigrationV8ToV9,
+    MigrationV9ToV10,
+    MigrationV10ToV11,
+    MigrationV11ToV12,
+  )
+
+fun defaultSaveMigrator(): SaveMigrator =
+  SaveMigrator(
+    targetVersion = CURRENT_SAVE_SCHEMA_VERSION,
+    steps = ALL_MIGRATION_STEPS,
+  )
+
+class SaveMigrator(
+  private val targetVersion: Int = CURRENT_SAVE_SCHEMA_VERSION,
+  private val steps: List<SaveMigrationStep> = ALL_MIGRATION_STEPS,
+) {
+  fun migrateToLatest(rawJson: String): MigrationResult {
+    if (rawJson.isBlank()) {
+      return MigrationResult.Failed("Save file is empty.")
+    }
+
+    val detectedVersion = try {
+      readSchemaVersion(rawJson)
+    } catch (e: JsonEncodingException) {
+      return MigrationResult.Failed("Save file contains invalid JSON.")
+    } catch (e: JsonDataException) {
+      return MigrationResult.Failed("Save schema version is invalid.")
+    } catch (e: Exception) {
+      return MigrationResult.Failed("Could not inspect save schema version.")
+    }
+
+    if (detectedVersion == null) {
+      return MigrationResult.Failed("Save file is missing schemaVersion.")
+    }
+    if (detectedVersion < 1) {
+      return MigrationResult.Failed("Unsupported save version: $detectedVersion.")
+    }
+    if (detectedVersion > targetVersion) {
+      return MigrationResult.Failed(
+        "Save version $detectedVersion is newer than supported version $targetVersion."
+      )
+    }
+
+    var currentJson = rawJson
+    var currentVersion = detectedVersion
+    val stepMap = steps.associateBy { it.fromVersion }
+
+    while (currentVersion < targetVersion) {
+      val step = stepMap[currentVersion]
+        ?: return MigrationResult.Failed(
+          "No migration available from save version $currentVersion to ${currentVersion + 1}."
+        )
+      currentJson = try {
+        step.migrate(currentJson)
+      } catch (e: Exception) {
+        return MigrationResult.Failed("Failed while upgrading save from version $currentVersion.")
+      }
+      currentVersion += 1
+    }
+
+    return MigrationResult.Ready(json = currentJson, originalVersion = detectedVersion)
+  }
+
+  private fun readSchemaVersion(rawJson: String): Int? {
+    val buffer = Buffer().writeUtf8(rawJson)
+    val reader = JsonReader.of(buffer)
+    reader.use { r ->
+      if (r.peek() != JsonReader.Token.BEGIN_OBJECT) {
+        throw JsonDataException("Expected root JSON object")
+      }
+      var version: Int? = null
+      r.beginObject()
+      while (r.hasNext()) {
+        when (r.nextName()) {
+          "schemaVersion" -> {
+            if (r.peek() != JsonReader.Token.NUMBER) {
+              throw JsonDataException("schemaVersion must be an integer")
+            }
+            version = r.nextInt()
+          }
+          else -> r.skipValue()
+        }
+      }
+      r.endObject()
+      return version
+    }
+  }
+}

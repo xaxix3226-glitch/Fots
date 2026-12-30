@@ -1,0 +1,205 @@
+[
+  {
+    "id": "gk_shot_stopper",
+    "name": "Shot Stopper",
+    "positions": ["GK"],
+    "keyAttributes": ["reflexes", "handling", "agility", "concentration"],
+    "description": "A goalkeeper who makes big saves. Boosts reflexes, handling, agility and concentration."
+  },
+  {
+    "id": "gk_sweeper_keeper",
+    "name": "Sweeper Keeper",
+    "positions": ["GK"],
+    "keyAttributes": ["oneOnOnes", "pace", "passing", "decisions"],
+    "description": "A goalkeeper who comes off the line. Boosts one-on-ones, pace, passing and decisions."
+  },
+  {
+    "id": "gk_commander",
+    "name": "Commander",
+    "positions": ["GK"],
+    "keyAttributes": ["handling", "jumping", "leadership", "strength"],
+    "description": "A goalkeeper who rules the box. Boosts handling, jumping, leadership and strength."
+  },
+  {
+    "id": "cb_ball_playing",
+    "name": "Ball-Playing",
+    "positions": ["CB"],
+    "keyAttributes": ["passing", "composure", "firstTouch", "vision"],
+    "description": "A centre-back who builds from the back. Boosts passing, composure, first touch and vision."
+  },
+  {
+    "id": "cb_aggressive",
+    "name": "Aggressive",
+    "positions": ["CB"],
+    "keyAttributes": ["tackling", "aggression", "strength", "marking"],
+    "description": "A centre-back who wins the ball early. Boosts tackling, aggression, strength and marking."
+  },
+  {
+    "id": "cb_recovery",
+    "name": "Recovery",
+    "positions": ["CB"],
+    "keyAttributes": ["pace", "acceleration", "positioning", "anticipation"],
+    "description": "A centre-back who chases down attackers. Boosts pace, acceleration, positioning and anticipation."
+  },
+  {
+    "id": "cb_dominant",
+    "name": "Dominant",
+    "positions": ["CB"],
+    "keyAttributes": ["heading", "jumping", "strength", "marking"],
+    "description": "A centre-back who wins physical and aerial duels. Boosts heading, jumping, strength and marking."
+  },
+  {
+    "id": "fb_overlapping",
+    "name": "Overlapping",
+    "positions": ["LB", "RB"],
+    "keyAttributes": ["pace", "stamina", "crossing", "workRate"],
+    "description": "A full-back who attacks down the flank. Boosts pace, stamina, crossing and work rate."
+  },
+  {
+    "id": "fb_inverted",
+    "name": "Inverted",
+    "positions": ["LB", "RB"],
+    "keyAttributes": ["passing", "firstTouch", "decisions", "vision"],
+    "description": "A full-back who steps into midfield. Boosts passing, first touch, decisions and vision."
+  },
+  {
+    "id": "fb_defensive",
+    "name": "Defensive",
+    "positions": ["LB", "RB"],
+    "keyAttributes": ["tackling", "marking", "positioning", "strength"],
+    "description": "A full-back who stays back and marks. Boosts tackling, marking, positioning and strength."
+  },
+  {
+    "id": "cdm_ball_winner",
+    "name": "Ball Winner",
+    "positions": ["CDM"],
+    "keyAttributes": ["tackling", "aggression", "workRate", "stamina"],
+    "description": "A defensive midfielder who breaks up play. Boosts tackling, aggression, work rate and stamina."
+  },
+  {
+    "id": "cdm_deep_playmaker",
+    "name": "Deep Playmaker",
+    "positions": ["CDM"],
+    "keyAttributes": ["passing", "vision", "composure", "decisions"],
+    "description": "A defensive midfielder who controls from deep. Boosts passing, vision, composure and decisions."
+  },
+  {
+    "id": "cdm_anchor",
+    "name": "Anchor",
+    "positions": ["CDM"],
+    "keyAttributes": ["positioning", "anticipation", "marking", "concentration"],
+    "description": "A defensive midfielder who shields the defence. Boosts positioning, anticipation, marking and concentration."
+  },
+  {
+    "id": "cm_box_to_box",
+    "name": "Box-to-Box",
+    "positions": ["CM"],
+    "keyAttributes": ["stamina", "workRate", "shooting", "tackling"],
+    "description": "A midfielder who works at both ends. Boosts stamina, work rate, shooting and tackling."
+  },
+  {
+    "id": "cm_playmaker",
+    "name": "Playmaker",
+    "positions": ["CM"],
+    "keyAttributes": ["passing", "vision", "flair", "firstTouch"],
+    "description": "A midfielder who creates chances. Boosts passing, vision, flair and first touch."
+  },
+  {
+    "id": "cm_controller",
+    "name": "Controller",
+    "positions": ["CM"],
+    "keyAttributes": ["passing", "composure", "decisions", "concentration"],
+    "description": "A midfielder who sets the tempo. Boosts passing, composure, decisions and concentration."
+  },
+  {
+    "id": "cam_creator",
+    "name": "Creator",
+    "positions": ["CAM"],
+    "keyAttributes": ["vision", "passing", "flair", "firstTouch"],
+    "description": "An attacking midfielder who finds the final pass. Boosts vision, passing, flair and first touch."
+  },
+  {
+    "id": "cam_shadow_striker",
+    "name": "Shadow Striker",
+    "positions": ["CAM"],
+    "keyAttributes": ["shooting", "anticipation", "acceleration", "composure"],
+    "description": "An attacking midfielder who arrives to score. Boosts shooting, anticipation, acceleration and composure."
+  },
+  {
+    "id": "cam_dribbler",
+    "name": "Dribbler",
+    "positions": ["CAM"],
+    "keyAttributes": ["dribbling", "agility", "balance", "flair"],
+    "description": "An attacking midfielder who beats players. Boosts dribbling, agility, balance and flair."
+  },
+  {
+    "id": "wm_crosser",
+    "name": "Crosser",
+    "positions": ["LM", "RM"],
+    "keyAttributes": ["crossing", "passing", "stamina", "corners"],
+    "description": "A wide midfielder who delivers from wide. Boosts crossing, passing, stamina and corners."
+  },
+  {
+    "id": "wm_hard_worker",
+    "name": "Hard Worker",
+    "positions": ["LM", "RM"],
+    "keyAttributes": ["workRate", "stamina", "tackling", "teamwork"],
+    "description": "A wide midfielder who runs for the team. Boosts work rate, stamina, tackling and teamwork."
+  },
+  {
+    "id": "wm_wide_playmaker",
+    "name": "Wide Playmaker",
+    "positions": ["LM", "RM"],
+    "keyAttributes": ["vision", "firstTouch", "passing", "decisions"],
+    "description": "A wide midfielder who creates from the flank. Boosts vision, first touch, passing and decisions."
+  },
+  {
+    "id": "w_speedster",
+    "name": "Speedster",
+    "positions": ["LW", "RW"],
+    "keyAttributes": ["pace", "acceleration", "dribbling", "stamina"],
+    "description": "A winger who races past defenders. Boosts pace, acceleration, dribbling and stamina."
+  },
+  {
+    "id": "w_trickster",
+    "name": "Trickster",
+    "positions": ["LW", "RW"],
+    "keyAttributes": ["dribbling", "flair", "agility", "balance"],
+    "description": "A winger who uses flair and skill. Boosts dribbling, flair, agility and balance."
+  },
+  {
+    "id": "w_inside_forward",
+    "name": "Inside Forward",
+    "positions": ["LW", "RW"],
+    "keyAttributes": ["shooting", "dribbling", "composure", "acceleration"],
+    "description": "A winger who cuts in to shoot. Boosts shooting, dribbling, composure and acceleration."
+  },
+  {
+    "id": "st_poacher",
+    "name": "Poacher",
+    "positions": ["ST"],
+    "keyAttributes": ["shooting", "anticipation", "composure", "acceleration"],
+    "description": "A striker who scores close in. Boosts shooting, anticipation, composure and acceleration."
+  },
+  {
+    "id": "st_target_man",
+    "name": "Target Man",
+    "positions": ["ST"],
+    "keyAttributes": ["heading", "strength", "jumping", "firstTouch"],
+    "description": "A strong striker who wins headers and holds up the ball. Boosts heading, strength, jumping and first touch."
+  },
+  {
+    "id": "st_complete_forward",
+    "name": "Complete Forward",
+    "positions": ["ST"],
+    "keyAttributes": ["shooting", "passing", "firstTouch", "strength"],
+    "description": "A striker who does a bit of everything. Boosts shooting, passing, first touch and strength."
+  },
+  {
+    "id": "st_pressing_forward",
+    "name": "Pressing Forward",
+    "positions": ["ST"],
+    "keyAttributes": ["workRate", "aggression", "stamina", "pace"],
+    "description": "A striker who hunts defenders. Boosts work rate, aggression, stamina and pace."
+  }
+]

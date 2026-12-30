@@ -1,0 +1,442 @@
+package com.example
+
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.AssetArchetypeRepository
+import com.example.data.AssetClubRepository
+import com.example.data.AssetInjuryDefinitionRepository
+import com.example.data.AssetJobRepository
+import com.example.data.AssetMomentRepository
+import com.example.data.AssetMonthCommentRepository
+import com.example.data.AssetNationRepository
+import com.example.data.AssetScenarioRepository
+import com.example.data.AssetSpecialSkillRepository
+import com.example.data.AssetTournamentCatalogRepository
+import com.example.data.JsonFileSaveRepository
+import com.example.ui.AppRoute
+import com.example.ui.MainViewModel
+import com.example.ui.SaveUiStatus
+import com.example.ui.screens.AttributesScreen
+import com.example.ui.screens.CareerScreen
+import com.example.ui.screens.ClubWheelScreen
+import com.example.ui.screens.ContractSummaryScreen
+import com.example.ui.screens.CreatePlayerScreen
+import com.example.ui.screens.InformalChallengeDialog
+import com.example.ui.screens.JobsScreen
+import com.example.ui.screens.MatchScreen
+import com.example.ui.screens.MessagesScreen
+import com.example.ui.screens.MonthReportScreen
+import com.example.ui.screens.OpportunitiesScreen
+import com.example.ui.screens.PlannerScreen
+import com.example.ui.screens.RevealScreen
+import com.example.ui.screens.ScenarioScreen
+import com.example.ui.screens.SkillRevealScreen
+import com.example.ui.screens.StartScreen
+import com.example.ui.screens.TournamentScreen
+import com.example.ui.screens.WheelScreen
+import com.example.ui.theme.RoadToProTheme
+
+class MainActivity : ComponentActivity() {
+
+  private val viewModel: MainViewModel by viewModels {
+    MainViewModel.Factory(
+      saveRepository = JsonFileSaveRepository(filesDir = applicationContext.filesDir),
+      nationRepository = AssetNationRepository(assetManager = applicationContext.assets),
+      archetypeRepository = AssetArchetypeRepository(assetManager = applicationContext.assets),
+      specialSkillRepository = AssetSpecialSkillRepository(assetManager = applicationContext.assets),
+      injuryDefinitionRepository = AssetInjuryDefinitionRepository(assetManager = applicationContext.assets),
+      monthCommentRepository = AssetMonthCommentRepository(assetManager = applicationContext.assets),
+      momentRepository = AssetMomentRepository(assetManager = applicationContext.assets),
+      jobRepository = AssetJobRepository(assetManager = applicationContext.assets),
+      tournamentCatalogRepository = AssetTournamentCatalogRepository(assetManager = applicationContext.assets),
+      clubRepository = AssetClubRepository(assetManager = applicationContext.assets),
+      scenarioRepository = AssetScenarioRepository(assetManager = applicationContext.assets),
+    )
+  }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge(
+      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+    )
+    setContent {
+      RoadToProTheme {
+        val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+        when (uiState.currentRoute) {
+          AppRoute.START ->
+            StartScreen(
+              saveStatus = uiState.saveStatus,
+              onNewCareer = viewModel::onNewCareerClicked,
+              onContinue = viewModel::onContinueClicked,
+            )
+          AppRoute.CREATE_PLAYER ->
+            CreatePlayerScreen(
+              form = uiState.createForm,
+              nations = uiState.nations,
+              isExistingSaveDamaged = uiState.saveStatus is SaveUiStatus.Damaged,
+              onFirstNameChanged = viewModel::onFirstNameChanged,
+              onLastNameChanged = viewModel::onLastNameChanged,
+              onNationSelected = viewModel::onNationSelected,
+              onHometownSelected = viewModel::onHometownSelected,
+              onPositionSelected = viewModel::onPositionSelected,
+              onCreateClicked = viewModel::onCreateClicked,
+              onDismissOverwriteDialog = viewModel::onDismissOverwriteDialog,
+              onConfirmOverwrite = viewModel::onConfirmOverwriteAndCreate,
+              onBack = viewModel::onNavigateBack,
+            )
+          AppRoute.SKILL_REVEAL -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              SkillRevealScreen(
+                revealId = uiState.skillRevealId,
+                save = save,
+                specialSkills = uiState.specialSkills,
+                onFinished = viewModel::onSkillRevealFinished,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.REVEAL -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              RevealScreen(
+                save = save,
+                nations = uiState.nations,
+                archetypes = uiState.archetypes,
+                specialSkills = uiState.specialSkills,
+                showRerollDialog = uiState.showRerollDialog,
+                saveError = uiState.revealSaveError,
+                isBusy = uiState.isRerollingOrContinuing,
+                onRerollClicked = viewModel::onRerollClicked,
+                onDismissRerollDialog = viewModel::onDismissRerollDialog,
+                onConfirmReroll = viewModel::onConfirmReroll,
+                onContinueClicked = viewModel::onRevealContinueClicked,
+                onBack = viewModel::onNavigateBack,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.WHEEL -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              WheelScreen(
+                save = save,
+                wheelState = uiState.wheelState,
+                onSpinClicked = viewModel::onWheelSpinClicked,
+                onRespinClicked = viewModel::onWheelRespinClicked,
+                onDismissRespinDialog = viewModel::onDismissRespinDialog,
+                onConfirmRespin = viewModel::onConfirmRespin,
+                onAcceptClicked = viewModel::onAcceptWheelResultClicked,
+                onAnimationFinished = viewModel::onWheelAnimationFinished,
+                onBack = viewModel::onNavigateBack,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.CLUB_WHEEL -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              ClubWheelScreen(
+                save = save,
+                assignedClub = viewModel.clubFor(save),
+                wheelState = uiState.clubWheelState,
+                onSpinClicked = viewModel::onClubWheelSpinClicked,
+                onContinueClicked = viewModel::onClubWheelContinueClicked,
+                onAnimationFinished = viewModel::onClubWheelAnimationFinished,
+                onBack = viewModel::onNavigateBack,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.CONTINUE -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              CareerScreen(
+                save = save,
+                currentClub = viewModel.clubFor(save),
+                parentClub = viewModel.parentClubFor(save),
+                isBusy = uiState.isSimulatingMonth,
+                errorMessage = uiState.careerError,
+                onPlanClicked = viewModel::onOpenPlanner,
+                onAttributesClicked = viewModel::onOpenAttributes,
+                onTournamentsClicked = viewModel::onOpenTournaments,
+                onJobsClicked = viewModel::onOpenJobs,
+                onOpportunitiesClicked = viewModel::onOpenOpportunities,
+                onMessagesClicked = viewModel::onOpenMessages,
+                onViewSummaryClicked = viewModel::onOpenContractSummary,
+                onPlayMonthClicked = viewModel::onPlayMonthClicked,
+                onBack = viewModel::onNavigateBack,
+              )
+              val pendingChallenge =
+                save.proCareer?.activeWeekRun?.pendingChallenge ?: save.activeMonthRun?.pendingChallenge
+              pendingChallenge?.let { challenge ->
+                InformalChallengeDialog(
+                  challenge = challenge,
+                  onContinue = viewModel::onAcknowledgeChallengeClicked,
+                )
+              }
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.PLANNER -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              PlannerScreen(
+                position = save.player.position,
+                age = save.player.age,
+                lockedJobSlots = viewModel.lockedJobSlotsFor(save),
+                plan = viewModel.plannerPlanFor(save),
+                isProMode = save.proCareer != null,
+                onSlotChanged = viewModel::onPlanSlotChanged,
+                onGroupIntensityChanged = viewModel::onPlanGroupIntensityChanged,
+                onSpecialiseChanged = viewModel::onPlanSpecialiseChanged,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.ATTRIBUTES -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              AttributesScreen(
+                player = save.player,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.MONTH_REPORT -> {
+            val report = uiState.activeSave?.lastMonthReport
+            if (report != null) {
+              MonthReportScreen(
+                report = report,
+                onContinue = viewModel::onDismissMonthReport,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.MATCH -> {
+            val save = uiState.activeSave
+            val activeMatch = save?.let { viewModel.getActiveMatch(it) }
+            if (save != null && activeMatch != null) {
+              val moment = viewModel.getCurrentMoment(activeMatch)
+              val contextLine = viewModel.getMomentContextLine(activeMatch)
+              val percents =
+                if (moment != null) viewModel.getChoicePercents(save, activeMatch, moment)
+                else emptyList()
+              MatchScreen(
+                match = activeMatch,
+                currentMoment = moment,
+                contextLine = contextLine,
+                choicePercents = percents,
+                feedSpeed = save.matchFeedSpeed,
+                timerEnabled = save.bigMomentTimerEnabled,
+                isBusy = uiState.isSimulatingMonth,
+                onKickOff = viewModel::onKickOffMatch,
+                onLiveTick = viewModel::onMatchLiveTick,
+                onHalfTimeChoiceSelected = viewModel::onHalfTimeChoiceSelected,
+                onChoiceSelected = viewModel::onMatchChoiceSelected,
+                onToggleSpeed = viewModel::onToggleMatchSpeed,
+                onSimRest = viewModel::onMatchSimRest,
+                onTimerToggled = viewModel::onMatchTimerToggled,
+                onTimerExpired = viewModel::onMatchTimerExpired,
+                onContinueAfterMatch = viewModel::onContinueAfterMatch,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.TOURNAMENTS -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              TournamentScreen(
+                save = save,
+                isBusy = uiState.isSimulatingMonth,
+                errorMessage = uiState.tournamentError,
+                canEnterChecker = { offer -> viewModel.canEnterTournamentOffer(save, offer) },
+                onEnterOffer = viewModel::onEnterTournament,
+                onSelectDayMode = viewModel::onSelectTournamentDayMode,
+                onLeaveFinishedTournament = viewModel::onLeaveFinishedTournament,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.JOBS -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              JobsScreen(
+                save = save,
+                allJobs = uiState.allJobs,
+                isBusy = uiState.isSimulatingMonth,
+                onAcceptJob = viewModel::onAcceptJob,
+                onQuitJob = viewModel::onQuitJob,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.OPPORTUNITIES -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              OpportunitiesScreen(
+                save = save,
+                message = uiState.opportunitiesMessage,
+                isBusy = uiState.isSimulatingMonth,
+                onAcceptProContract = viewModel::onAcceptProContract,
+                onAskForMoreWage = viewModel::onAskForMoreWage,
+                onAcceptAcademyOffer = viewModel::onAcceptAcademyOffer,
+                onStartTrial = viewModel::onStartTrial,
+                onPlayTrialDay = viewModel::onPlayTrialDay,
+                onAcknowledgeTrialChallenge = viewModel::onAcknowledgeTrialChallenge,
+                onDismissFinishedTrial = viewModel::onDismissFinishedTrial,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.CONTRACT_SUMMARY -> {
+            val save = uiState.activeSave
+            val summary = save?.signedProContract
+            if (save != null && summary != null) {
+              ContractSummaryScreen(
+                playerName = save.player.name,
+                summary = summary,
+                proCareer = save.proCareer,
+                currentClub = viewModel.clubFor(save),
+                playerMoney = save.player.money,
+                playerHappiness = save.player.happiness,
+                onContinueCareer = viewModel::onContinueProCareerClicked,
+                onBackToCareer = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.SCENARIO -> {
+            val save = uiState.activeSave
+            val active = save?.activeScenario
+            val definition = save?.let { viewModel.getActiveScenarioDefinition(it) }
+            if (save != null && active != null && definition != null) {
+              ScenarioScreen(
+                scenario = definition,
+                activeState = active,
+                isChoiceEnabled = { idx -> viewModel.isScenarioChoiceEnabled(save, idx) },
+                isBusy = uiState.isSimulatingMonth,
+                onChoiceSelected = viewModel::onScenarioChoiceSelected,
+                onContinueAfterScenario = viewModel::onContinueAfterScenario,
+                onBack = viewModel::onNavigateBack,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.MESSAGES -> {
+            val save = uiState.activeSave
+            if (save != null && save.proCareer != null) {
+              MessagesScreen(
+                save = save,
+                activeClub = viewModel.clubFor(save),
+                parentClub = viewModel.parentClubFor(save),
+                isTransferWindow = viewModel.isProTransferWindow(save),
+                canRequestLoan = viewModel.canRequestLoan(save),
+                canRequestTransfer = viewModel.canRequestTransfer(save),
+                canRefuseToPlay = viewModel.canRefuseToPlay(save),
+                feedbackMessage = uiState.messagesFeedback,
+                isBusy = uiState.isSimulatingMonth,
+                onRequestLoan = viewModel::onRequestLoan,
+                onRequestTransfer = viewModel::onRequestTransfer,
+                onRefuseToPlay = viewModel::onRefuseToPlay,
+                onAcceptOffer = viewModel::onAcceptProOffer,
+                onDeclineOffer = viewModel::onDeclineProOffer,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}

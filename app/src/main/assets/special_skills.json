@@ -1,0 +1,317 @@
+[
+  {
+    "id": "clinical",
+    "name": "Clinical",
+    "rarity": "C",
+    "description": "Puts chances away with calm precision.",
+    "bonuses": { "shooting": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "bullet_header",
+    "name": "Bullet Header",
+    "rarity": "C",
+    "description": "Generates real power when heading the ball.",
+    "bonuses": { "heading": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "sky_king",
+    "name": "Sky King",
+    "rarity": "C",
+    "description": "A natural leap that dominates aerial duels.",
+    "bonuses": { "jumping": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "fox_in_the_box",
+    "name": "Fox in the Box",
+    "rarity": "C",
+    "description": "Spots rebounds and loose balls early.",
+    "bonuses": { "anticipation": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "curve_master",
+    "name": "Curve Master",
+    "rarity": "C",
+    "description": "Bends dead balls accurately around the wall.",
+    "bonuses": { "freeKicks": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "ice_veins",
+    "name": "Ice Veins",
+    "rarity": "R",
+    "description": "Stays cool from the penalty spot under pressure.",
+    "bonuses": { "penalties": 2, "composure": 1 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "rocket_boot",
+    "name": "Rocket Boot",
+    "rarity": "R",
+    "description": "Strikes long-range shots with extra sting.",
+    "bonuses": {},
+    "effectId": "better_long_shots",
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "visionary",
+    "name": "Visionary",
+    "rarity": "R",
+    "description": "Sees passes and angles that others miss.",
+    "bonuses": { "passing": 2, "vision": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "drift_king",
+    "name": "Drift King",
+    "rarity": "C",
+    "description": "Glides smoothly past defenders with the ball.",
+    "bonuses": { "dribbling": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "silk_touch",
+    "name": "Silk Touch",
+    "rarity": "C",
+    "description": "Brings difficult passes under instant control.",
+    "bonuses": { "firstTouch": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "ankle_breaker",
+    "name": "Ankle Breaker",
+    "rarity": "C",
+    "description": "Changes direction sharply in tight spaces.",
+    "bonuses": { "agility": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "press_resistant",
+    "name": "Press Resistant",
+    "rarity": "C",
+    "description": "Stays composed when opponents close in.",
+    "bonuses": { "composure": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "whip_cross",
+    "name": "Whip Cross",
+    "rarity": "C",
+    "description": "Delivers sharp, dangerous balls from wide areas.",
+    "bonuses": { "crossing": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "two_footed",
+    "name": "Two-Footed",
+    "rarity": "R",
+    "description": "Comfortable passing and shooting with either foot.",
+    "bonuses": { "weakFoot": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "long_tackle",
+    "name": "Long Tackle",
+    "rarity": "C",
+    "description": "Wins clean challenges with extra reach.",
+    "bonuses": { "tackling": 2 },
+    "effectId": "longer_tackle_reach",
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "the_wall",
+    "name": "The Wall",
+    "rarity": "C",
+    "description": "Sticks tight to runners and shuts down space.",
+    "bonuses": { "marking": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "mind_reader",
+    "name": "Mind Reader",
+    "rarity": "R",
+    "description": "Reads danger early and stands in the right spot.",
+    "bonuses": { "positioning": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "pitbull",
+    "name": "Pitbull",
+    "rarity": "C",
+    "description": "Harasses opponents relentlessly all over the pitch.",
+    "bonuses": { "aggression": 2, "workRate": 1 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "last_ditch",
+    "name": "Last Ditch",
+    "rarity": "R",
+    "description": "Produces desperate interventions to stop certain goals.",
+    "bonuses": {},
+    "effectId": "stop_certain_goals",
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "rapid_pace",
+    "name": "Rapid Pace",
+    "rarity": "R",
+    "description": "Explosive speed and acceleration come naturally.",
+    "bonuses": { "pace": 2, "acceleration": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "engine",
+    "name": "Engine",
+    "rarity": "C",
+    "description": "Keeps running long after others start to tire.",
+    "bonuses": { "stamina": 2 },
+    "effectId": null,
+    "excludedPositions": ["GK"]
+  },
+  {
+    "id": "tank",
+    "name": "Tank",
+    "rarity": "C",
+    "description": "Holds off challenges with natural physical power.",
+    "bonuses": { "strength": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "cat_balance",
+    "name": "Cat Balance",
+    "rarity": "C",
+    "description": "Stays upright through bumps and sharp turns.",
+    "bonuses": { "balance": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "quick_healer",
+    "name": "Quick Healer",
+    "rarity": "C",
+    "description": "Recovers faster than average from injuries.",
+    "bonuses": {},
+    "effectId": "shorter_injuries",
+    "excludedPositions": []
+  },
+  {
+    "id": "iron_joints",
+    "name": "Iron Joints",
+    "rarity": "R",
+    "description": "Durable body that picks up fewer injuries.",
+    "bonuses": {},
+    "effectId": "fewer_injuries",
+    "excludedPositions": []
+  },
+  {
+    "id": "ageless",
+    "name": "Ageless",
+    "rarity": "L",
+    "description": "Holds off physical decline later in a career.",
+    "bonuses": {},
+    "effectId": "slower_decline",
+    "excludedPositions": []
+  },
+  {
+    "id": "born_leader",
+    "name": "Born Leader",
+    "rarity": "C",
+    "description": "Commands respect so teammates listen and follow.",
+    "bonuses": { "leadership": 2 },
+    "effectId": null,
+    "excludedPositions": []
+  },
+  {
+    "id": "fast_learner",
+    "name": "Fast Learner",
+    "rarity": "C",
+    "description": "Picks up lessons quickly for stronger school progress.",
+    "bonuses": {},
+    "effectId": "better_school_progress",
+    "excludedPositions": []
+  },
+  {
+    "id": "big_game",
+    "name": "Big Game",
+    "rarity": "L",
+    "description": "Raises performance level when finals arrive.",
+    "bonuses": {},
+    "effectId": "better_in_finals",
+    "excludedPositions": []
+  },
+  {
+    "id": "super_sub",
+    "name": "Super Sub",
+    "rarity": "C",
+    "description": "Makes an immediate impact coming off the bench.",
+    "bonuses": {},
+    "effectId": "better_off_the_bench",
+    "excludedPositions": []
+  },
+  {
+    "id": "scout_magnet",
+    "name": "Scout Magnet",
+    "rarity": "R",
+    "description": "Naturally catches the eye of watching scouts.",
+    "bonuses": {},
+    "effectId": "noticed_more",
+    "excludedPositions": []
+  },
+  {
+    "id": "cat_reflexes",
+    "name": "Cat Reflexes",
+    "rarity": "C",
+    "description": "Reacts in a flash to close-range shots.",
+    "bonuses": { "reflexes": 2 },
+    "effectId": null,
+    "excludedPositions": ["CB", "LB", "RB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "ST"]
+  },
+  {
+    "id": "safe_hands",
+    "name": "Safe Hands",
+    "rarity": "C",
+    "description": "Gathers shots and crosses cleanly without spilling.",
+    "bonuses": { "handling": 2 },
+    "effectId": null,
+    "excludedPositions": ["CB", "LB", "RB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "ST"]
+  },
+  {
+    "id": "penalty_stopper",
+    "name": "Penalty Stopper",
+    "rarity": "R",
+    "description": "Strong instincts when facing penalty kicks.",
+    "bonuses": {},
+    "effectId": "better_penalty_saves",
+    "excludedPositions": ["CB", "LB", "RB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "ST"]
+  },
+  {
+    "id": "sweeper",
+    "name": "Sweeper",
+    "rarity": "C",
+    "description": "Comes out decisively to smother one-on-ones.",
+    "bonuses": { "oneOnOnes": 2 },
+    "effectId": null,
+    "excludedPositions": ["CB", "LB", "RB", "CDM", "CM", "CAM", "LM", "RM", "LW", "RW", "ST"]
+  }
+]

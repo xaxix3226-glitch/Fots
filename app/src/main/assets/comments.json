@@ -1,0 +1,10 @@
+[
+  { "id": "coach_injured", "speaker": "COACH", "context": "INJURED", "text": "Take your recovery seriously." },
+  { "id": "coach_tired", "speaker": "COACH", "context": "TIRED", "text": "You look tired. Rest matters." },
+  { "id": "coach_progress", "speaker": "COACH", "context": "PROGRESS", "text": "Good work. It is starting to show." },
+  { "id": "coach_no_progress", "speaker": "COACH", "context": "NO_PROGRESS", "text": "Keep at it. Progress takes time." },
+  { "id": "self_injured", "speaker": "SELF", "context": "INJURED", "text": "I need to let this heal." },
+  { "id": "self_tired", "speaker": "SELF", "context": "TIRED", "text": "My legs feel heavy." },
+  { "id": "self_progress", "speaker": "SELF", "context": "PROGRESS", "text": "I can feel myself improving." },
+  { "id": "self_no_progress", "speaker": "SELF", "context": "NO_PROGRESS", "text": "Nothing new yet. Keep going." }
+]

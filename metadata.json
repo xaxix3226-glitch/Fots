@@ -1,0 +1,6 @@
+{
+  "name": "Road to Pro",
+  "description": "Offline portrait football career simulation game.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

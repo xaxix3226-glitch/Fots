@@ -1,0 +1,16 @@
+[
+  { "id": "car_washer", "name": "Car washer", "slots": 3, "monthlyPay": 150, "energyPerSlot": 6, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "shop_assistant", "name": "Shop assistant", "slots": 5, "monthlyPay": 400, "energyPerSlot": 4, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "newspaper_delivery", "name": "Newspaper delivery", "slots": 2, "monthlyPay": 100, "energyPerSlot": 5, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "waiter", "name": "Waiter", "slots": 5, "monthlyPay": 450, "energyPerSlot": 6, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "grocery_packer", "name": "Grocery packer", "slots": 4, "monthlyPay": 250, "energyPerSlot": 4, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "kit_assistant", "name": "Kit assistant", "slots": 3, "monthlyPay": 180, "energyPerSlot": 3, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "kids_coach", "name": "Kids' coach", "slots": 3, "monthlyPay": 200, "energyPerSlot": 4, "minSchool": 0, "monthlyLeadershipGain": 0.05 },
+  { "id": "youth_referee", "name": "Youth referee", "slots": 2, "monthlyPay": 160, "energyPerSlot": 6, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "gardener", "name": "Gardener", "slots": 4, "monthlyPay": 300, "energyPerSlot": 7, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "dog_walker", "name": "Dog walker", "slots": 2, "monthlyPay": 80, "energyPerSlot": 3, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "tutor", "name": "Tutor", "slots": 3, "monthlyPay": 350, "energyPerSlot": 2, "minSchool": 70, "monthlyLeadershipGain": 0.0 },
+  { "id": "market_stall", "name": "Market stall", "slots": 6, "monthlyPay": 500, "energyPerSlot": 4, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "phone_repair_helper", "name": "Phone repair helper", "slots": 4, "monthlyPay": 320, "energyPerSlot": 2, "minSchool": 0, "monthlyLeadershipGain": 0.0 },
+  { "id": "farm_helper", "name": "Farm helper", "slots": 6, "monthlyPay": 600, "energyPerSlot": 9, "minSchool": 0, "monthlyLeadershipGain": 0.0 }
+]

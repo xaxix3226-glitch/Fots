@@ -1,0 +1,10 @@
+[
+  { "id": "twisted_ankle", "name": "Twisted ankle", "severity": "MINOR" },
+  { "id": "bruised_knee", "name": "Bruised knee", "severity": "MINOR" },
+  { "id": "tight_hamstring", "name": "Tight hamstring", "severity": "MINOR" },
+  { "id": "sore_back", "name": "Sore back", "severity": "MINOR" },
+  { "id": "bruised_foot", "name": "Bruised foot", "severity": "MINOR" },
+  { "id": "torn_hamstring", "name": "Torn hamstring", "severity": "MAJOR" },
+  { "id": "broken_foot", "name": "Broken foot", "severity": "MAJOR" },
+  { "id": "knee_ligament_injury", "name": "Knee ligament injury", "severity": "MAJOR" }
+]

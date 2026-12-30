@@ -1,0 +1,16 @@
+{
+  "names": [
+    "Township Cup",
+    "Street Kings",
+    "Sunday Fives",
+    "Neighbourhood Shield",
+    "Holiday Challenge"
+  ],
+  "commentary": {
+    "kickoff": "We're under way.",
+    "goalFor": "Your side scores!",
+    "goalAgainst": "They've scored.",
+    "halfTime": "Half time.",
+    "fullTime": "Full time."
+  }
+}

@@ -1,0 +1,440 @@
+# Road to Pro — DESIGN.md
+
+Living design and architecture specification. Keep this file updated in every stage.
+
+## 1. Identity
+
+- **App name:** Road to Pro
+- **`applicationId` (permanent, never change):** `com.roadtopro.career`
+- **Source `namespace`:** `com.example` (kept unchanged from project template)
+
+## 2. Rules for Every Stage
+
+- Read the whole prompt first. Do not guess. If anything is missing, unclear, or contradictory, ask numbered questions and wait for answers before writing code.
+- Build only what the current stage asks. No fake buttons, sample features, or placeholder stats.
+- Do not remove or change working features unless told to.
+- When done, list what was built, the files changed, and anything that could not be done or tested.
+- Keep `DESIGN.md` updated in every stage.
+
+## 3. Tech & Constraints
+
+- Kotlin + Jetpack Compose (Material 3)
+- Portrait orientation only (`android:screenOrientation="portrait"`)
+- Smooth performance on a weak tablet with 4 GB RAM:
+  - No heavy animations or 3D
+  - Lean APK (unused template dependencies commented out in `app/build.gradle.kts`)
+  - Compile-time Moshi code generation (no heavy runtime reflection)
+- Fully offline: no accounts, ads, analytics, or network calls
+- Game rules and domain models live strictly outside UI code (`com.example.domain` and `com.example.data` vs `com.example.ui`)
+- Static game data (nations, etc.) lives in JSON files under `app/src/main/assets/` so it can be updated independently of code
+
+## 4. Design Direction
+
+- Clean, uncluttered interface
+- Dark navy palette with a teal accent
+- **No orange and no pure black**
+- Controls stay hidden until needed: show the chosen value and open a chooser on tap
+- No quick presets, tap-grid pickers, or unnecessary labels
+- Typography: bundled offline Google Fonts (`Outfit` for display/headings, `Plus Jakarta Sans` for UI/body)
+- Minimum `48.dp` touch targets and accessible content descriptions on interactive elements
+
+### Color Palette
+
+- Deep Navy Background: `#0B192C`
+- Surface Navy: `#12263F`
+- Elevated Navy Surface: `#193252`
+- Subtle Border / Outline: `#27466B`
+- Primary Teal Accent: `#2DD4BF`
+- Primary Container Teal: `#115E59`
+- On Primary Teal: `#062422`
+- Primary Text: `#F0F6FC`
+- Secondary Text: `#9BB1C9`
+- Error / Damaged Save (rose, no orange): `#F28B82` on `#351F2D`
+
+## 5. Screens
+
+### Stage 1
+1. **Start Screen**
+   - Displays the app name (`Road to Pro`) and emblem
+   - Shows `New career`
+   - Shows `Continue` only if a valid local save exists
+   - If the save file exists but is damaged: shows the damaged-save message immediately, hides `Continue`, keeps `New career` visible, and never deletes or overwrites the damaged file automatically
+   - In Stage 4+, tapping `Continue` returns to:
+     - **Reveal Screen** if `revealCompleted == false` (preserving `Reroll` if unused)
+     - **Wheel Screen** if `revealCompleted == true && wheelAccepted == false` (showing any saved unaccepted result without animating again)
+     - **Career Screen** (reserved for Stage 5) if `wheelAccepted == true`
+
+### Stage 2
+2. **Create Player Screen**
+   - Fields: `name` (2–30 chars after trimming; letters including accented ones, spaces, hyphens, apostrophes; at least one letter), `nationality` (tap chooser), `position` (tap chooser)
+   - `Create` button stays disabled until all three fields are valid
+   - If a valid or damaged save already exists, an in-app confirmation dialog opens when tapping `Create` (old file stays untouched until confirmed; damaged files are backed up first)
+3. **Reveal Screen**
+   - Shows name, nationality, position, archetype, special skills (each with name, rarity, and one-line description), family wealth + starting cash (e.g. `Comfortable · R200`), and attribute groups collapsed by default until tapped
+   - Never shows hidden growth rate, hidden scout visibility, hidden fractional progress, or any overall rating
+   - One `Reroll` per career with in-app confirmation: regenerates archetype, special skills, and attributes only
+   - Saves immediately on creation and on reroll so closing the app cannot grant extra rolls
+   - `Continue` marks `revealCompleted = true`, saves immediately, and opens the **Wheel Screen**
+
+### Stage 4
+4. **Starting Spin Wheel Screen**
+   - Four slices sized to match real chances:
+     - `HIGH` (High-tier academy): `10%` (`36°`)
+     - `MID` (Mid-tier academy): `25%` (`90°`)
+     - `HOME_TEAM` (Home-based team): `35%` (`126°`)
+     - `NONE` (No academy): `30%` (`108°`)
+   - Dark navy & teal palette (no orange, no pure black), readable labels, fixed top pointer, no sound.
+   - Picks the outcome first using the odds, saves `academyTier`, `respinUsed`, and `wheelAccepted` **before** animating, then smoothly spins (~3 seconds, decelerating to stop) straight to that slice under the pointer.
+   - `Spin` button disabled while spinning.
+   - Result copy:
+     - `HIGH`: Top coaches and facilities. Fastest development, tough competition.
+     - `MID`: Good coaching and regular organised football.
+     - `HOME_TEAM`: Local football with basic coaching.
+     - `NONE`: No coach yet. Practise, play street football and earn trials.
+   - Shows `Keep` and `Respin` after initial spin. One `Respin` per career with in-app confirmation stating the new result is final even if it is worse. After respinning, shows only `Continue`.
+   - Reopening a saved unaccepted result shows it immediately without re-animating.
+5. **Career Screen (Stage 5)**
+   - Shows player name, age, month & year, starting place, injury status (when injured), and energy bar (emerald-green `60–100`, muted yellow `30–59`, rose-red `0–29`; no orange, no pure black).
+   - Actions: `Plan`, `Attributes`, `Play month`.
+   - One turn = one month; age increments by `1` every January.
+6. **Monthly Planner Screen (Stage 5)**
+   - `16` numbered monthly slots (unused slots default to `Rest`). Activities: `Rest`, or the 7 outfield groups (`Goalkeeping` for `GK` only).
+   - Collapsible per-group intensity chooser (`Light`, `Normal`, `Intense`; default `Normal`).
+   - Optional specialisation chooser (`+25%` gains in chosen group, `-15%` in all others).
+   - Controls stay hidden until tapped; no recommendations, no gain previews, no presets, no tap-grid pickers. Plan repeats every month and saves immediately on change.
+7. **Attributes Screen (Stage 5)**
+   - Read-only view matching Reveal: collapsed-by-default groups, whole numbers only, no hidden progress, growth rate, scout visibility, or overall rating.
+8. **Month Report Screen (Stage 5)**
+   - Shows month/year, age after, energy (`start → end`), whole-point attribute changes only, injuries (new, recovered, and any major physical `-1` loss), and one short coach (`HOME_TEAM`/`MID`/`HIGH`) or self (`NONE`) comment.
+   - Saved with `showingMonthReport = true` immediately after simulating so closing the app cannot reroll or lose the report.
+
+## 6. Data Model
+
+Strict rule: **No overall rating shown or stored, and no potential value anywhere in the model or UI.**
+
+### Enums
+
+- **`Position`**: `GK`, `CB`, `LB`, `RB`, `CDM`, `CM`, `CAM`, `LM`, `RM`, `LW`, `RW`, `ST`
+- **`FamilyWealth`**: `STRUGGLING`, `COMFORTABLE`, `WEALTHY`
+- **`AcademyTier`**: `NONE`, `HOME_TEAM`, `MID`, `HIGH` *(nullable on `Player` until assigned)*
+- **`InjurySeverity`**: `MINOR`, `MAJOR`
+
+### `Nation` (loaded from `app/src/main/assets/nations.json`)
+
+Each entry contains:
+- `id`: `String`
+- `name`: `String`
+- `countryCode`: `String`
+- `flagEmoji`: `String`
+
+Supported nations (12):
+| `id` | `name` | `countryCode` | `flagEmoji` |
+|---|---|---|---|
+| `south_africa` | South Africa | `RSA` | 🇿🇦 |
+| `england` | England | `ENG` | 🏴󠁧󠁢󠁥󠁮󠁧󠁿 |
+| `spain` | Spain | `ESP` | 🇪🇸 |
+| `germany` | Germany | `GER` | 🇩🇪 |
+| `france` | France | `FRA` | 🇫🇷 |
+| `italy` | Italy | `ITA` | 🇮🇹 |
+| `brazil` | Brazil | `BRA` | 🇧🇷 |
+| `argentina` | Argentina | `ARG` | 🇦🇷 |
+| `portugal` | Portugal | `POR` | 🇵🇹 |
+| `netherlands` | Netherlands | `NED` | 🇳🇱 |
+| `nigeria` | Nigeria | `NGA` | 🇳🇬 |
+| `ghana` | Ghana | `GHA` | 🇬🇭 |
+
+### `Injury`
+
+- `id`: `String`
+- `name`: `String`
+- `severity`: `InjurySeverity` (`MINOR` or `MAJOR`)
+- `daysRemaining`: `Int` (`>= 0`)
+- `recurrenceCount`: `Int` (`>= 0`)
+
+### `AttributeValue`
+
+- `value`: `Int` (whole number `1..25`)
+- `progress`: `Double` (hidden fractional progress between whole points, `0.0` to `< 1.0`)
+
+### `PlayerAttributes`
+
+- **Ball control:** `firstTouch`, `dribbling`, `weakFoot`, `flair`
+- **Passing and set pieces:** `passing`, `vision`, `crossing`, `corners`, `freeKicks`, `penalties`
+- **Attacking:** `shooting`, `heading`
+- **Defending:** `tackling`, `marking`, `positioning`, `anticipation`
+- **Speed:** `pace`, `acceleration`, `agility`, `balance`
+- **Power and fitness:** `strength`, `stamina`, `jumping`, `naturalFitness`
+- **Mentality:** `composure`, `concentration`, `decisions`, `aggression`, `workRate`, `teamwork`, `determination`, `leadership`
+- **Goalkeeping** (`GoalkeeperAttributes?`): `handling`, `reflexes`, `oneOnOnes`, `distribution`
+  - **Rule:** Must be `null`/absent for all outfield players and non-null for `GK`.
+
+### `Player`
+
+- `firstName`: `String` (non-blank; `1–20` chars required for new careers)
+- `lastName`: `String` (`1–20` chars required for new careers; may be `""` for migrated single-name legacy saves)
+- `name`: computed full display name (`if (lastName.isBlank()) firstName else "$firstName $lastName"`)
+- `nationalityId`: `String` (references `Nation.id`)
+- `position`: `Position`
+- `archetypeId`: `String` (string ID for now; exact list comes in Stage 2)
+- `specialSkills`: `List<String>` (list of string IDs; exact list comes in Stage 2)
+- `age`: `Int` (starts at `12`, `>= 12`)
+- `gameDate`: `String` (ISO `YYYY-MM-DD`, starts at `"2027-01-01"`)
+- `attributes`: `PlayerAttributes`
+- `hiddenGrowthRate`: `Double` (`0.85..1.15`)
+- `energy`: `Int` (`0..100`)
+- `happiness`: `Int` (`0..100`)
+- `school`: `Int` (`0..100`)
+- `reputation`: `Int` (`0..100`)
+- `hiddenScoutVisibility`: `Int` (`0..100`)
+- `money`: `Long` (whole number in South African rand for all nationalities, never negative `>= 0`)
+- `familyWealth`: `FamilyWealth`
+- `academyTier`: `AcademyTier?` (nullable until assigned)
+- `injuries`: `List<Injury>` (empty at start)
+
+## 7. Player Generation (Stages 2–3)
+
+- **Assets:** `app/src/main/assets/archetypes.json` and `app/src/main/assets/special_skills.json`.
+- **Archetype:** Chosen uniformly at random from the archetypes matching the player's position.
+- **Special skills (35 total, cannot be learned later):**
+  - Stored with `id`, `name`, `rarity` (`C` Common, `R` Rare, `L` Legendary), `description`, `bonuses` (map of attribute key to integer bonus), `effectId` (nullable), and position eligibility (`allowedPositions` / `excludedPositions`).
+  - Match, injury, school, scouting, and ageing effects are stored only — not executed yet.
+  - Count: none `40%`, one `45%`, two `15%`, no duplicates.
+  - **Eligibility:**
+    - Outfield players (`CB`, `LB`, `RB`, `CDM`, `CM`, `CAM`, `LM`, `RM`, `LW`, `RW`, `ST`): all 31 non-goalkeeper skills (cannot get `cat_reflexes`, `safe_hands`, `penalty_stopper`, `sweeper`).
+    - Goalkeepers (`GK`): 20 skills total — the 4 GK skills (`cat_reflexes`, `safe_hands`, `penalty_stopper`, `sweeper`), `visionary`, `press_resistant`, `silk_touch`, `ankle_breaker`, `two_footed`, `rapid_pace`, `tank`, `cat_balance`, `quick_healer`, `iron_joints`, `ageless`, and all 5 Character skills (`born_leader`, `fast_learner`, `big_game`, `super_sub`, `scout_magnet`).
+  - **Selection weight:** Base weight `C = 10`, `R = 3`, `L = 1`. Multiply by `5` if any attribute in `skill.bonuses` is one of the archetype's key attributes. Weighted sampling without replacement.
+  - **Skill list (35):**
+    - *Attacking (7):* `clinical` [C] shooting +2, `bullet_header` [C] heading +2, `sky_king` [C] jumping +2, `fox_in_the_box` [C] anticipation +2, `curve_master` [C] freeKicks +2, `ice_veins` [R] penalties +2 / composure +1, `rocket_boot` [R] effect `better_long_shots`.
+    - *Playmaking (7):* `visionary` [R] passing +2 / vision +2, `drift_king` [C] dribbling +2, `silk_touch` [C] firstTouch +2, `ankle_breaker` [C] agility +2, `press_resistant` [C] composure +2, `whip_cross` [C] crossing +2, `two_footed` [R] weakFoot +2.
+    - *Defending (5):* `long_tackle` [C] tackling +2 / effect `longer_tackle_reach`, `the_wall` [C] marking +2, `mind_reader` [R] positioning +2, `pitbull` [C] aggression +2 / workRate +1, `last_ditch` [R] effect `stop_certain_goals`.
+    - *Physical (7):* `rapid_pace` [R] pace +2 / acceleration +2, `engine` [C] stamina +2, `tank` [C] strength +2, `cat_balance` [C] balance +2, `quick_healer` [C] effect `shorter_injuries`, `iron_joints` [R] effect `fewer_injuries`, `ageless` [L] effect `slower_decline`.
+    - *Character (5):* `born_leader` [C] leadership +2, `fast_learner` [C] effect `better_school_progress`, `big_game` [L] effect `better_in_finals`, `super_sub` [C] effect `better_off_the_bench`, `scout_magnet` [R] effect `noticed_more`.
+    - *Goalkeeper only (4):* `cat_reflexes` [C] reflexes +2, `safe_hands` [C] handling +2, `penalty_stopper` [R] effect `better_penalty_saves`, `sweeper` [C] oneOnOnes +2.
+- **Attributes:**
+  1. Base roll: every attribute starts at `2..8` using a symmetric triangular distribution (weights `1,2,3,4,3,2,1`, peaking at `5`).
+  2. Source bonuses:
+     - Archetype: add `+2..+4` per key attribute, capped at `12` after each addition.
+     - Special skills: apply each selected skill's fixed `bonuses` (replaces the old `+2..+4` skill roll), capped at `12` after each addition.
+  3. Rare rolls (once per attribute afterwards): attributes belonging to the archetype's key attributes or any selected skill's `bonuses` have a `0.1%` chance of becoming `16..25` (exponentially weighted so higher values are much rarer) and a `3.0%` chance of becoming `13..15`. Other attributes have a `0.2%` chance of becoming `13..15`.
+  - Goalkeeper attributes exist only for `GK`. All attributes start with `progress = 0.0`.
+- **Other starting values:**
+  - Age `12`, gameDate `"2027-01-01"`
+  - Energy `100`, happiness `70`, school `70`, reputation `0`, hiddenScoutVisibility `0`
+  - Hidden growth rate: `0.85..1.15`, triangular distribution peaking at `1.0`
+  - Family wealth: `STRUGGLING` `35%` (`R50`), `COMFORTABLE` `50%` (`R200`), `WEALTHY` `15%` (`R600`)
+  - Academy tier: `null`; injuries: empty list.
+- **Reroll:** One per career; regenerates archetype, special skills, and attributes only. Persists immediately.
+
+## 8. Saving & Migration
+
+- **Single local save slot:** `filesDir/save.json`
+- **Format:** Versioned JSON file (`SaveGame`)
+  - `schemaVersion`: `Int` (current version `12`)
+  - `savedAtIso`: `String` (ISO date/timestamp string)
+  - `player`: `Player` (starting place saved in `player.academyTier`, includes `firstName`, `lastName`, and `hometown`)
+  - `rerollUsed`: `Boolean` (`false` on new player creation; `true` after reroll; migrated v1 saves default `false`)
+  - `revealCompleted`: `Boolean` (`false` until Reveal screen's `Continue` is tapped; migrated v1 saves default to `true`)
+  - `respinUsed`: `Boolean` (`false` on initial spin; `true` after the single respin)
+  - `wheelAccepted`: `Boolean` (`false` until `Keep` / `Continue` on Wheel screen; migrated v3 saves default to `player.academyTier != null`)
+  - `trainingPlan`: `MonthlyPlan` (`16` `PlanSlot` entries defaulting to `REST`, per-group intensities defaulting to `NORMAL`, nullable `specialisedGroup`)
+  - `neglectStreaks`: `Map<AttributeGroup, Int>` (consecutive months with 0 training slots per eligible group)
+  - `lastMonthReport`: `MonthReport?` (last completed month summary including Stage 6 finances/reputation/report card and Stage 7 league summaries/notices)
+  - `showingMonthReport`: `Boolean` (`true` until the player taps `Continue` on Month Report so closing the app cannot reroll)
+  - Stage 6 persisted state: `recentMatchRatings`, `daysSinceLastMatch`, `schoolFractionCarry`, `tournamentsBlockedBySchool`, `activeJobId`, `jobOffers`, `tournamentOffers`, `activeTournament`, `activeTournamentMatch`, `activeMonthRun`, `bigMomentTimerEnabled` (`false` by default), `offersInitializedForDate`
+  - Stage 7 persisted state: `clubId`, `coachTrust` (`0..100`, default `50`), `teammateHarmony` (`0..100`, default `50`), `academyWarningActive`, `lastClubAgeGroup`, `openTrials`, `trialInvites`, `trialCooldowns`, `academyOffers`, `proContractOffer`, `proPromiseClubId`, `foreignWatchlist`, `age15OpenTrialGranted`, `activeTrial`, `signedProContract`, `totalMatchesPlayed`, `totalTrophiesWon`, `bestMatchRating`, `scoutNotices`, `lastSeasonYearChecked`, `offersV7InitializedForDate`
+  - Stage 8 persisted state: `seenScenarioIds`, `followUpQueue` (`scenarioId`, `dueDate`), `activeScenario` (`scenarioId`, `seed`, `chosenChoiceIndex`, `chosenOutcomeIndex`, `resultSummary`), `nextMatchSuccessMod` (`-15..+15`), `scenarioRolledForDate`
+  - Prompt 11 persisted state: `customClub`, `clubWheelOptions`, `clubWheelCompleted`
+  - Prompt 12 persisted state: `matchFeedSpeed` (`1` or `2`), plus enhanced `ActiveMatchState` (`phase`, `displayMinute`, `competitionName`, `teamName`, `opponentName`, `isStarterRole`, `formAtStart`, `energyAtStart`, `lastFeedMinute`, `nextFeedInterval`, `usedFeedLines`, `halfTimeChoice`, `extraEnergyCost`, `goalsScored`, `assists`, `tacklesWon`, `savesMade`, `momentRatingDeltas`, `scheduledBgGoals`)
+  - Prompt 13 persisted state: `proCareer` (`ProCareerState?` storing `currentWeekOfMonth`, `contractClubId`, `loanClubId`, `contractEndYear`, `monthlyWage`, `role`, `isStarterInRotation`, `fitStartHistory`, `rivalInjuryWeeks`, `frozenOut`, `refusingToPlay`, `transferRequested`, `loanRecalledThisWindow`, `highestTierReached`, `proMatches`, `proStarts`, `proGoals`, `proAssists`, `proTrophies`, `clubHistory`, `inbox`, `activeWeekRun`, `careerEnded`, plus `MonthReport.isProReport`)
+- **Version upgrades:** `SaveMigrator` inspects raw JSON `schemaVersion` before full deserialization and applies ordered migration steps up to `CURRENT_SAVE_SCHEMA_VERSION` (`12`):
+  - `v1 -> v2`: adds `rerollUsed = false`, `revealCompleted = true`.
+  - `v2 -> v3`: does NOT change attributes; renames legacy skill IDs inside `player.specialSkills` (`natural_finisher -> clinical`, `aerial_predator -> sky_king`, `elasticity -> ankle_breaker`, `natural_leader -> born_leader`, `defensive_instinct -> mind_reader`) and keeps all other IDs.
+  - `v3 -> v4`: adds `respinUsed = false` and `wheelAccepted = (player.academyTier != null)`.
+  - `v4 -> v5`: adds default `trainingPlan` (`16` `Rest` slots, `Normal` intensities, no specialisation), empty `neglectStreaks`, `lastMonthReport = null`, `showingMonthReport = false`.
+  - `v5 -> v6`: converts legacy `trainingPlan.slots` (`null` / `"GROUP"`) to `PlanSlot` objects (`{"type":"REST","group":null}` / `{"type":"TRAIN","group":"GROUP"}`) and seeds default Stage 6 fields (`recentMatchRatings`, `daysSinceLastMatch`, `schoolFractionCarry`, `tournamentsBlockedBySchool`, `activeJobId`, `jobOffers`, `tournamentOffers`, `activeTournament`, `activeTournamentMatch`, `activeMonthRun`, `bigMomentTimerEnabled`, `offersInitializedForDate`).
+  - `v6 -> v7`: seeds default Stage 7 fields (`clubId = null`, `coachTrust = 50`, `teammateHarmony = 50`, `academyWarningActive = false`, `lastClubAgeGroup = null`, empty trial/offer/watchlist/notice lists and cooldown map, `signedProContract = null`, career stat counters at `0`). On load, `Stage7Engine.backfillClubIfNeeded` assigns a random club matching `player.nationalityId` and `player.academyTier` (`HIGH=A`, `MID=B`, `HOME_TEAM=C`, `NONE=null`).
+  - `v7 -> v8`: seeds default Stage 8 fields (`seenScenarioIds = []`, `followUpQueue = []`, `activeScenario = null`, `nextMatchSuccessMod = 0`, `scenarioRolledForDate = null`).
+  - `v8 -> v9`: splits legacy `player.name` at the first space into `firstName` and `lastName` (`""` for single-word names).
+  - `v9 -> v10`: assigns `player.hometown` (random hometown from the player's nation if missing), `customClub = null`, `clubWheelOptions = []`, `clubWheelCompleted = wheelAccepted`.
+  - `v10 -> v11`: adds `matchFeedSpeed = 1` and upgrades any open `ActiveMatchState` (`activeTournamentMatch`, `activeTrial.pendingMatch`, `activeMonthRun.pendingMatch`) with Prompt 12 live/pre-match/stat defaults (`phase = if (finished) "FINISHED" else "LIVE"`).
+  - `v11 -> v12`: adds `proCareer = null` and `lastMonthReport.isProReport = false` (`MigrationV11ToV12`); saves with `signedProContract != null` continue seamlessly via `"Continue career"` on `ContractSummaryScreen`.
+  - Unsupported future versions, missing versions, malformed JSON, or failed domain validation return `SaveLoadResult.Corrupted`.
+- **Atomic writes:** Saves write to a temporary file (`save.json.tmp`) before replacing `save.json`.
+- **Damaged save protection:**
+  - Never crash on a damaged save.
+  - Never silently delete or overwrite a damaged `save.json`.
+  - Replacing a damaged save requires explicit confirmation (`confirmOverwriteDamaged = true`) and creates a backup copy first (`save_damaged_backup_<timestamp>.json`) before writing the new save.
+
+## 9. Stage Log
+
+### Stage 1 — Foundation (Completed)
+- Set app name to `Road to Pro` and permanent `applicationId` to `com.roadtopro.career`.
+- Configured portrait-only manifest, custom adaptive launcher icon, dark navy + teal Material 3 theme, and bundled offline fonts.
+- Added `app/src/main/assets/nations.json` with 8 nations (`id`, `name`, `countryCode`).
+- Implemented pure Kotlin domain models and validation rules (no overall rating, no potential).
+- Implemented versioned JSON save repository (`filesDir/save.json`) with migration pipeline, validation, atomic writes, and backup-before-replace protection for damaged files.
+- Implemented Start screen, empty Create Player screen with back button, and empty Continue screen with back button.
+- Added JUnit unit tests for domain validation, `nations.json` parsing, and save load/corrupted/backup protection.
+
+### Stage 2 — Player Creation & Generation (Completed)
+- Added `archetypes.json` and `special_skills.json` assets with exact descriptions and GK `natural_finisher` exclusion.
+- Added `PlayerNameValidator`, `AttributeKey`/`AttributeGroup`, `Archetype`, `SpecialSkill`, and pure Kotlin `PlayerGenerator` (including reroll).
+- Upgraded `SaveGame` to `schemaVersion = 2` with `rerollUsed` and `revealCompleted` plus `v1 -> v2` migration.
+- Implemented Create Player screen (name validation, tap choosers for nationality and position, disabled Create until valid, overwrite confirmation on Create with backup for damaged saves).
+- Implemented Reveal screen (tier + cash, exact skill descriptions, collapsed-by-default attribute groups, no hidden/overall values, single confirmed Reroll with immediate save, Continue to empty next screen).
+- Added 10,000-player statistical unit test plus migration and asset-loading tests.
+
+### Stage 3 — 35 Special Skills Upgrade (Completed; spin wheel moved to Stage 4)
+- Replaced the 10 special skills in `special_skills.json` with all 35 skills (rarities `C`/`R`/`L`, fixed `bonuses`, stored-only `effectId`, plain descriptions, GK vs outfield eligibility).
+- Updated `SpecialSkill` model with `SkillRarity`, `bonuses: Map<AttributeKey, Int>`, and nullable `effectId`.
+- Updated `PlayerGenerator` to use `C=10, R=3, L=1` weights (×5 if any bonus attribute matches archetype keys) and fixed skill bonuses capped at `12` before rare rolls.
+- Updated Reveal screen to display each skill's name, rarity badge (slate/teal/periwinkle — no orange/black), and description.
+- Upgraded `SaveGame` to `schemaVersion = 3` with `v2 -> v3` skill ID rename migration leaving attributes untouched.
+- Updated 10,000-player test for eligibility, rarity weighting, and caps.
+
+### Stage 4 — Starting Spin Wheel (Completed)
+- Added pure Kotlin `StartingWheel` with proportional slices (`HIGH` 10%, `MID` 25%, `HOME_TEAM` 35%, `NONE` 30%), exact top-pointer angle math, and single-respin state guards.
+- Upgraded `SaveGame` to `schemaVersion = 4` with `respinUsed` and `wheelAccepted` plus `v3 -> v4` migration.
+- Built lightweight dark-navy and teal Wheel screen (~3s decelerating spin, no sound, saves before animating, confirms one final respin, shows unaccepted saved results without re-animating).
+- Replaced the empty Stage 3 screen with the Wheel screen; accepting opens the empty Stage 5 Career screen showing only player name and starting place.
+- Added 10,000-spin odds/pointer unit test, single-respin guard test, and `v3 -> v4` migration tests.
+
+### Stage 5 — Calendar, Monthly Planner, Training & Energy (Completed)
+- Added `app/src/main/assets/injuries.json` with exact minor (`Twisted ankle`, `Bruised knee`, `Tight hamstring`, `Sore back`, `Bruised foot`) and major (`Torn hamstring`, `Broken foot`, `Knee ligament injury`) definitions.
+- Added `app/src/main/assets/comments.json` with exact coach/self lines picked by priority `injury > tired > progress > no progress` (`NONE` uses self; others use coach).
+- Confirmed rules implemented in pure Kotlin `MonthSimulator` and `GameCalendar` (`minSdk 24` safe):
+  - Intensity per training group; new careers default to `16` `Rest`, all groups `Normal`, no specialisation.
+  - All multipliers (`specialisation 1.25/0.85`, `NONE`/`HOME_TEAM` limits, skill boost `1.25`, red energy `0.7`) multiply together; at level `25` gains stop and `progress = 0.0`.
+  - Neglect borrows `1` whole point when progress drops below `0.0` (floor `value = 1, progress = 0.0`). Any month with injured days pauses the neglect counter and causes **no** decay.
+  - Each slot lasts `30/16` (`1.875`) days. After an injury, later slots count as `Rest` while `daysRemaining > 0`, reducing `daysRemaining` per passing slot and carrying into later months (`recurrenceCount` stays `0`).
+  - Major injury removes `1` point from one random `Speed` or `Power and fitness` attribute **above `1`** (including `naturalFitness`).
+  - Energy is recovered `+50` (max `100`) at month start; current energy before each slot drives gain penalty and injury risk; energy is clamped `0..100` after each slot; activities are interleaved evenly across the 16 slots.
+- Upgraded `SaveGame` to `schemaVersion = 5` with `trainingPlan`, `neglectStreaks`, `lastMonthReport`, `showingMonthReport`, and token-streaming `MigrationV4ToV5`.
+- Built `CareerScreen`, `PlannerScreen`, `AttributesScreen` (read-only collapsed groups, whole numbers only), and `MonthReportScreen`.
+- Verified with `compile_applet` and `./gradlew :app:testDebugUnitTest` (35/35 tests passing, 0 skipped, 0 failures, 0 errors).
+- 36-month balanced simulation (`14` training slots across 7 outfield groups + `2` Rest, `Normal` intensity, start avg `6.00`, `200` careers/tier):
+  - `HIGH`: `8.91` avg (`8.87` limited, `8.94` unlimited), `1.94` avg injuries
+  - `MID`: `8.58` avg (`8.38` limited, `8.78` unlimited), `1.76` avg injuries
+  - `HOME_TEAM`: `7.54` avg (`7.14` limited, `7.94` unlimited), `1.92` avg injuries
+  - `NONE`: `7.01` avg (`6.24` limited, `7.78` unlimited), `1.83` avg injuries
+
+### Stage 6 — Street Matches, Tournaments, School, Money & Jobs (Completed)
+- Added verbatim Stage 6 JSON assets under `app/src/main/assets/`: `moments.json` (54 moments across `ATT`/`DEF`/`MID`/`WIDE`/`GK`), `jobs.json` (14 jobs available in all 8 nations), and `tournaments.json` (5 tournament names + 5 commentary lines), plus Moshi asset repositories (`AssetStage6Repositories.kt`).
+- Extended `MonthlyPlan` to `PlanSlot` (`REST`, `TRAIN`, `STREET_MATCH`, `INFORMAL_CHALLENGE`, `STUDY` under 18, `FRIENDS`, locked `JOB` slots) with `sanitizedForPosition(position, lockedJobSlots, age)` and `MonthlyPlan.fromGroups(...)`.
+- Implemented pure Kotlin `MatchEngine` (deterministic seeded RNG keyed on saved `seed` + moment index so closing never rerolls): Poisson unbounded moment counts (`DEF`/`GK` reverse team/opp diff, red energy `×0.6`), no repeated moments within a match, background Poisson goals + half-time/full-time commentary, `Big Game` `+8%` in finals, rating start `6.0` (`±0.3`/`±1.0`, `H` risk `+0.2`, win/loss `±0.2`, stronger opp `+0.3`, clamped `1..10`), `+0.02` used attr gain on success and `+0.015` decisions/composure/concentration per match (all gains `×0.8` when happiness `< 40`), 50/50 tournament shootouts, and Stage 5 injury rules.
+- Implemented `Stage6MonthCoordinator`: interactive month runner pausing cleanly on `STREET_MATCH` and `INFORMAL_CHALLENGE`, monthly `0–2` tournament offers (struggling + rep `10+` gets 20% local coach sponsor), tournament day modes (`Play fully` / `Play carefully` / `Rest`), `3×`/`1×` prizes, monthly `3–5` job offers from age `15` (`Tutor` requires school `70+`, `Kids' coach` gives `+0.05` leadership/mo), allowances (`R20`/`R80`/`R250`), `Fast Learner` (`4.5`/study slot), June/November report cards (`Good` `70+`, `Passing` `40–69`, `Struggling` `<40`), `<40 → 45` tournament block hysteresis, permanent stop of school decay/report cards/blocks at age `18`, and `90`-day form reset (`5,4,3,2,1` weights, displayed as word only).
+- Active special skills now: `Fast Learner`, `Iron Joints`, `Quick Healer`, `Big Game` (all others remain stored-only).
+- Upgraded `SaveGame` to `schemaVersion = 6` with `MigrationV5ToV6` converting legacy `trainingPlan.slots` (`null`/`"GROUP"`) into `PlanSlot` objects.
+- Built/updated UI screens: `CareerScreen` (Form word, Money, Happiness, School hidden at `18+`, `Tournaments` & age-`15+` `Jobs` buttons, resume labels), `PlannerScreen` (Stage 6 activities + locked `Job · locked` slots), `MonthReportScreen` (finances, reputation, matches/challenges, June/Nov report card), `MatchScreen` (text-only commentary, score, minute, rating, choices with success % & risk, `Sim the rest`, optional `8s` big-moment timer off by default auto-picking safest on timeout), `TournamentScreen`, `JobsScreen`, and `InformalChallengeDialog`.
+- Saves immediately after every single match moment, challenge pause/continue, tournament action, and job accept/quit.
+- Verified with `compile_applet` (succeeded) and `./gradlew :app:testDebugUnitTest` (`44/44` tests passing, 0 skipped, 0 failures, 0 errors; no emulator/ADB available).
+
+### Stage 7 — Scouting, Trials, Academy & First Pro Contract (Completed)
+- Added `app/src/main/assets/clubs.json` with all 48 fictional clubs verbatim across all 8 nations (2 `A`, 2 `B`, 2 `C` per nation), `ClubRepository`, and `AssetClubRepository` (`AssetStage7Repositories.kt`).
+- Added Stage 7 domain models (`Stage7Models.kt`) and pure Kotlin `Stage7Engine`:
+  - **Club assignment & backfill:** Random nation-matched club matching `academyTier` (`HIGH=A`, `MID=B`, `HOME_TEAM=C`, `NONE=null`), including automatic backfill for old saves on load. Club level needed: `C = 3 + (age-12)*1.1`, `B = +1.5`, `A = +3.0`.
+  - **Scouting:** Hidden visibility drops `2` in a month with no match. Tournament scout chance `vis/200 + 3%`, street match `vis/600`, `Scout Magnet` (`noticed_more`) `×1.5`. Origins in tournaments: own `80%`, neighbour `15%` (Europe `ENG/FRA/GER/ESP/ITA`, South America `BRA/ARG`, South Africa falls back to far), far `5%` (tournaments only). Judges `keyAvg + (lastFormRating - 6) + rep/20 + rand(-2..+2)` vs club level. Domestic pass gives a `2`-month trial invite; foreign under `18` adds to `foreignWatchlist` with `"We'll keep watching you"` and rechecks at `18`. Age `15` with no club and no invite grants one open `C` trial (`cost = R0`).
+  - **Trials & Opportunities:** `0–3` open trials monthly (`R0–R100`). `3`-day trial flow: Day 1 match, Day 2 challenge (pass `7.5`, fail `5.0`), Day 3 match; `10` energy/day. Offer earned at avg `>= C 6.3 / B 6.8 / A 7.3`; rejection gives weakest archetype key reason (`"Your {attribute} needs work."`) + `6`-month cooldown per club.
+  - **Academy:** Age groups `U13 (12)`, `U15 (13–14)`, `U16 (15)`, `U19 (16–19)`. `4` free `Normal` academy training slots per month (zero energy/injury cost, using `C=1.0 / B=1.25 / A=1.5`) per position group (`GK`: GK 2, Power 1, Mentality 1; `DEF`: Def 2, Power 1, Speed 1; `MID`: Pass 2, Ball ctrl 1, Mentality 1; `WIDE`: Speed 2, Ball ctrl 1, Pass 1; `ATT`: Att 2, Ball ctrl 1, Speed 1). `4` monthly league matches run inside `Play month` without using the 16 planner slots (`14` energy, `Normal` risk); selection score `keyAvg + trust/20 + formBonus(-1,0,1,2) - (2 if red)` vs `clubLevel + rand(-1..+2)`; coach may rest red-energy players; unselected has `30%` cameo (`1–2` moments).
+  - **Trust, Harmony, June Review & Switch:** Coach trust `0..100` (start `50`; rating `7+` `+3`, `<5.5` `-3`, all-Rest skipped training `-5`, injured `-2`, recovered fit `+3`; new age group or `10%` yearly coach change resets to `40 + rep/5`). Harmony `0..100` (start `50`; `Friends` `+2`, big moment success `+1`). Every June review: `<30` warns, consecutive `<30` releases. Academy switches open in June only with `"Parents agreed"` confirmation.
+  - **First Pro Contract:** Min age `17` (England) / `16` (others). Age `15` written promise (`keyAvg >= needed + 1` and `trust >= 55`, honoured if not released and `trust >= 45`). Monthly wages `C R3000 / B R12000 / A R40000`. `Accept`, `Ask for more` (`50%` `+15%`, `40%` unchanged, `10%` withdrawn; once per offer), `Wait`. Released at age `20` without a contract. Signing saves `"Version 1 complete"` `ContractSummary`, viewable anytime from `Continue` and `CareerScreen`.
+- Upgraded `MatchEngine` (`cameoMaxMoments`, `bigMomentSuccesses`, `LEAGUE_MATCH`/`TRIAL_MATCH` `Normal` risk) and `Stage6MonthCoordinator` (free academy slots, league matches, scouting hooks, end-of-month lifecycle, career totals).
+- Upgraded `SaveGame` to `schemaVersion = 7` with `MigrationV6ToV7` and Stage 7 DTOs in `JsonDtos.kt`.
+- Added `OpportunitiesScreen.kt` and `ContractSummaryScreen.kt`; updated `CareerScreen.kt`, `MonthReportScreen.kt`, `MainViewModel.kt`, `MainActivity.kt`, and `strings.xml` (dark navy + teal, zero orange, zero pure black).
+- Verified with `compile_applet` (succeeded) and `./gradlew :app:testDebugUnitTest` (`55/55` tests passing: `DomainAndSaveTest` 17, `Stage7Test` 10, `MonthSimulatorTest` 9, `Stage6Test` 8, `PlayerGeneratorTest` 4, `StartingWheelTest` 3, `ExampleRobolectricTest` 3, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+- Could not test: live emulator/on-device UI rendering, animation pacing, touch feel, or process-kill resume on hardware (no Android Emulator or ADB available in this container).
+
+### Stage 8 — Career Scenarios (Completed)
+- Implemented `Prompt_8_v2` verbatim in `app/src/main/assets/scenarios.json` (`45` main scenarios `s01–s45` + `10` follow-ups `f01–f10`), `ScenarioRepository`, and `AssetScenarioRepository` (`AssetStage8Repositories.kt`).
+- Added Stage 8 domain models (`Stage8Models.kt`) with compact effect token parser and guaranteed-money-cost helper, plus pure Kotlin `Stage8Engine`:
+  - **Trigger & queue:** Rolls at the start of `Play month` before energy recovery, decay, academy slots, planner slots, or league matches; pauses and saves immediately so closing resumes on it. Stops once a pro contract is signed. At most one scenario per month: earliest eligible due follow-up (`3–9` months random delay) beats the `25%` monthly chance; ineligible follow-ups stay queued waiting.
+  - **Conditions:** `ANY`, `NO_CLUB`, `CLUB`, `JOB` (`age >= 15 && activeJobId != null`), `SCHOOL` (`age < 18`). Each scenario fires once per career (`seenScenarioIds`).
+  - **No rerolls & hidden odds:** Choices never show odds or effects beforehand. Outcomes roll deterministically from `ActiveScenarioState.seed` and save immediately before displaying a plain factual summary (omitting `T`/`A` when there is no club). Calling `resolveChoice` again is a no-op.
+  - **Money & effects:** If every outcome of a choice costs money, it is disabled unless affordable (`"Not enough money"`); otherwise allowed and clamped at `0`. `F` stacks within `-15..+15`, applies to every moment of the single next match (street, tournament, league, or trial), and clears when that match starts. Attribute progress adds directly (carrying whole points up to `25`); `injury` rolls a random minor injury from `injuries.json` respecting `Quick Healer`; `trialA/B/C` adds free `R0`, 2-month nation-matched invites via `Stage7Engine.createScenarioTrialInvite`.
+- Upgraded `SaveGame` to `schemaVersion = 8` with `MigrationV7ToV8`, added `ScenarioScreen` (dark navy + teal, no orange, no pure black), updated `CareerScreen` (`Resume scenario`), `MainViewModel`, `MainActivity`, `MatchEngine`, `Stage6MonthCoordinator`, `Stage7Engine`, `JsonDtos`, and `strings.xml`.
+- Verified with `compile_applet` (succeeded) and `./gradlew :app:testDebugUnitTest` (`64/64` tests passing: `DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Stage6Test` 8, `Stage8Test` 8, `PlayerGeneratorTest` 4, `StartingWheelTest` 3, `ExampleRobolectricTest` 3, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+- Could not test: live emulator/on-device UI rendering, layout spacing, touch interactions, or hardware process-kill/resume on `ScenarioScreen` (no Android Emulator or ADB available in this container).
+
+### Polish Update — Skill Reveal, Archetype Popup, Countries/Flags, Split Name & Wheel (Completed)
+- **Skill Reveal (`SkillRevealScreen`, `AppRoute.SKILL_REVEAL`):** Plays right after `Create` and `Reroll` (after the roll is already saved; never changes the roll). Shows `"0, 1 or 2 skills"` landing on the saved count; with `0`, shows `"No special skill. Yours will be earned."`; with `1` or `2`, plays one card reel per skill cycling eligible position skill names, slowing over `2` seconds, and landing on the saved skill with rarity badge and bonus summary. Includes an always-visible `Skip` button.
+- **Archetype Info Popup & Descriptions:** Added Prompt 9/10 `description` (with `"Boosts ..."`) to all 29 archetypes in `archetypes.json` (`Archetype.description`). On `RevealScreen`, shows only the archetype name with a small info icon (`48.dp` touch target) opening a popup dialog with the description and `"Boosts ..."` text (replaces always-visible archetype text).
+- **Boosted Attribute Markers:** Inside **opened** attribute groups on `RevealScreen`, shows a small key (`Archetype` teal dot, `Special skill` star), marking archetype key attributes with a teal dot and skill-boosted attributes with a star.
+- **Nations, Flags, Clubs & Neighbours:** Added `flagEmoji` to all 12 nations in `nations.json` (`Nation.displayWithFlag`), shown in the nationality chooser and on `RevealScreen`. Added Portugal, Netherlands, Nigeria, and Ghana with 6 clubs each (2 `A`, 2 `B`, 2 `C` in exact order; `72` clubs total in `clubs.json`). Added symmetrical neighbour rules (`portugal <-> spain`; `netherlands <-> england, germany, france`; `nigeria <-> ghana`; `south_africa` remains empty).
+- **Wheel Polish:** Kept wheel slice percentage labels upright (drawn outside the canvas rotation transform) and larger (`16.dp`), lightened `WheelNoneBg` (`#334E68`) and `WheelHomeBg` (`#1D4E78`) for clear contrast against `NavySurface`, and added borders to legend dots so `"No academy"` is clearly visible.
+- **Split Name & `schemaVersion = 9`:** Replaced single `Name` input with required `First name` and `Last name` (`1–20` chars each, same allowed characters via `PlayerNameValidator.validatePart`). `Player` stores `firstName` + `lastName` with computed `name` so full names appear everywhere. Added `MigrationV8ToV9` splitting legacy `player.name` at the first space (`""` last name for single-word legacy names).
+- **Verification:** `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`71/71`** (`DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Stage6Test` 8, `Stage8Test` 8, `Prompt9And10Test` 7, `PlayerGeneratorTest` 4, `StartingWheelTest` 3, `ExampleRobolectricTest` 3, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+- **Could not test:** Live emulator/on-device rendering of the skill reveal animation timing, upright wheel label appearance, flag emoji glyph rendering, legend dot contrast, archetype popup feel, or touch targets (no Android Emulator or ADB available in this container).
+
+### Prompt 11 Update — Hometowns, English Clubs & Club Wheel (Completed)
+- **Hometowns (`nations.json`, `NationHometowns`, `CreatePlayerScreen`):** Added exact hometown lists for all 12 nations. Added required `"Hometown"` tap chooser right after Nationality on `CreatePlayerScreen` (disabled until a country is chosen; changing country clears it).
+- **English Clubs (`clubs.json`, `ClubDefinition`):** Kept the 11 other nations' 6 clubs unchanged (`localCity = null`, `legacy = false`) and kept England's 2 `C` clubs (`eng_elm_park`, `eng_harbour_athletic`). Replaced active English `A`/`B` clubs with **20 Premier League (`A`)**, **24 Championship (`B`, `midGroup = 1`)**, and **24 League One (`B`, `midGroup = 2`, `levelOffset = 1.0`, i.e., `B minus 0.5`)**, each with exact `localCity` tags (`136` active clubs, `4` legacy fictional English A/B clubs kept hidden with `legacy = true` so old saves still resolve).
+- **Club Wheel (`ClubWheel.kt`, `ClubWheelScreen.kt`, `AppRoute.CLUB_WHEEL`):** Runs after the first wheel is accepted:
+  - `HIGH`: all active `A` clubs of that country. `MID`: England rolls `65%` Championship (`midGroup = 1`) or `35%` League One (`midGroup = 2`); other nations use their `B` clubs.
+  - Draws up to `8` distinct clubs weighted `4` (local) vs `1` (non-local) without replacement; proportional slice sizes; spins once using those exact weights (no respin).
+  - Upright `16.dp` bold slice numbers (`1`–`N`) drawn outside rotation, dark navy + teal palette (no orange, no pure black), fixed top pointer at `270°`, legend mapping slice numbers to full club names, subtle `Local` badge, and exact `%`.
+  - Saves `clubWheelOptions` and winning `clubId` **before** animating; closing resumes on the saved result without re-rolling or re-animating.
+  - `HOME_TEAM`: skips spinning and creates a custom `C`-tier club `"{Hometown} "` + random `Rovers`, `United`, `Athletic`, or `Youth` stored in `SaveGame.customClub` (treated as the player's own `C` club everywhere via `Stage7Engine.getClub(save)`).
+  - `NONE`: no spin, no club, routes directly to Career.
+- **Active Club & League One Integration:** All scouting rolls, open trials, scenario invites, and starting-club assignments strictly filter `!club.legacy`. `Stage7Engine.clubLevel(age, club)` uses `club.effectiveLevelOffset` so League One uses `1.0` instead of `1.5`. `Stage6MonthCoordinator` and `MainViewModel` resolve the active club via `getClub(save)`. Switching academies, signing a pro contract for another club, or release clears `customClub`. `backfillClubIfNeeded` skips saves still awaiting the club wheel.
+- **Save `schemaVersion = 10` (`MigrationV9ToV10`):** Adds `player.hometown` (random hometown from the player's nation list for old saves), `customClub = null`, `clubWheelOptions = []`, and `clubWheelCompleted = wheelAccepted` so old saves keep their current club and skip the club wheel.
+- **Defaults Applied:** League One `B minus 0.5` adjusts `levelOffset` (`1.0` vs `1.5`) while keeping `B` trial threshold (`6.8`), academy training multiplier (`1.25`), and pro wage (`R12,000`). Legacy English A/B clubs remain hidden (`legacy = true`) for old-save resolution only. Non-wheel English `MID` starting-club assignment also uses the `65%`/`35%` split; scouting/open trials/invites draw from both groups.
+- **Verification:** `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`78/78`** (`DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Stage6Test` 8, `Stage8Test` 8, `Prompt11Test` 7, `Prompt9And10Test` 7, `PlayerGeneratorTest` 4, `StartingWheelTest` 3, `ExampleRobolectricTest` 3, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+- **Could not test:** Live emulator/on-device rendering of the Hometown chooser, `ClubWheelScreen` spin animation timing, upright slice numbers and legend layout on small screens, `HOME_TEAM` confirmation card visual polish, or hardware process-kill/resume mid-animation (no Android Emulator or ADB available in this container).
+
+### Prompt 12 Update — Match Experience (Completed)
+- **Scope:** Improves match experience only while keeping existing odds, ratings, `moments.json`, saves, and no-reroll behaviour intact.
+- **1. Pre-Match (`MatchPhase.PRE_MATCH`):**
+  - Displays competition name, both teams, opponent strength comparison (`"Stronger opponent"`, `"Even opponent"`, `"Weaker opponent"` where `"Even"` means `|teamStrength - opponentStrength| <= 1`), player role (`"Starter"` or `"Cameo"`), current form, energy, and `"Kick off"` button.
+  - Street matches: `"{Hometown} Street XI"` vs random `"Northside XI"`, `"Eastside XI"`, `"Southside XI"`, or `"Westside XI"`.
+  - Tournaments: same team naming (`"{Hometown} Street XI"` vs random `"Northside/Eastside/Southside/Westside XI"`), with the tournament name shown as the competition.
+  - League matches: player's club vs domestic opponent club (`"Academy League"`). Trial matches: `"{Club} Trial XI"` vs regional opponent (`"Trial · Day X"`).
+- **2. Live Feed (`MatchPhase.LIVE`):**
+  - Minute ticks forward `1..90` with `1x` (`250 ms` per match minute) / `2x` (`125 ms` per match minute) speed toggle and existing `"Sim the rest"`, pausing automatically at moments and half time. Kept light for a 4 GB RAM tablet (writes to `save.json` only on phase transitions, feed/goal additions, active moment pauses, or leaving the match screen).
+  - Adds a feed commentary line every `6–10` minutes with zero repeats in a match:
+    - *Even:* `"A scrappy spell in midfield."`, `"Both sides probing."`, `"A throw-in deep in their half."`, `"The tempo drops."`, `"Bodies flying into tackles."`, `"The crowd wants more."`
+    - *Team on top* (`teamGoals > oppGoals`, or tied with `teamStrength - opponentStrength > 1`): `"Your side keeps the ball well."`, `"Wave after wave of attacks."`, `"A corner comes to nothing."`, `"Their keeper is busy."`
+    - *Under pressure* (`teamGoals < oppGoals`, or tied with `opponentStrength - teamStrength > 1`): `"They pin your side back."`, `"A shot flies just wide."`, `"Your defence holds, just."`, `"Your keeper shouts for help."`
+- **3. Moment Context Line:**
+  - Single line above a moment when applicable, by strict priority (`final > losing > level > one goal ahead`; late-game conditions apply from minute `75` onward):
+    1. Final: `"A final. Everyone is watching."`
+    2. Losing from minute `75`: `"Your side needs you."`
+    3. Level from minute `75`: `"All level, time running out."`
+    4. One goal ahead from minute `75`: `"Hold your nerve."`
+- **4. Moment Chains:**
+  - After a successful small attacking moment (`ATT`, `WIDE`, `MID` only), `30%` chance to lead straight into an unused big moment from the same position group.
+  - For `DEF` and `GK`: after a failed small moment, `30%` chance to lead straight into an unused big moment from the same position group.
+- **5. Half Time (`MatchPhase.HALF_TIME`):**
+  - Pauses at `45'` showing score and rating with one second-half choice:
+    - `"Take risks"`: `H`-risk choices `+5%`, `L`-risk `-5%`.
+    - `"Play safe"`: `L`-risk `+5%`, `H`-risk `-5%`.
+    - `"Work harder"`: about `20%` more second-half moments (deterministic Poisson draw of unused moments), and subtracts `5` extra energy at full time.
+- **6. Full Time (`MatchPhase.FINISHED`):**
+  - Displays score, rating, `"Player of the match"` badge when `rating >= 8.0`, a moment-by-moment rating list showing each moment's `+` or `-` delta, goals, assists, tackles won (outfield, counting successful defending/tackling moments) or saves (GK, counting successful save moments).
+  - Any successful big `"Square it"`, `"Thread it"`, `"Pull back"`, or `"Whip it"` choice that scores counts as an **assist**, not a goal.
+- **7. Save & Verification:**
+  - Save bumped to `schemaVersion = 11` with `MigrationV10ToV11` upgrading open legacy matches cleanly (`matchFeedSpeed = 1`).
+  - `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`86/86`** (`DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Prompt12Test` 8, `Stage6Test` 8, `Stage8Test` 8, `Prompt11Test` 7, `Prompt9And10Test` 7, `PlayerGeneratorTest` 4, `StartingWheelTest` 3, `ExampleRobolectricTest` 3, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+  - **Could not test:** Live emulator/on-device rendering of `MatchScreen` phases, `1x`/`2x` live minute pacing feel on a `4 GB` RAM tablet, commentary auto-scroll / full-time `LazyColumn` scroll feel, or hardware process-kill/resume mid-live-feed (no Android Emulator or ADB available in this container).
+
+### Prompt 13 Update — Senior Pro Career (to Age 23) (Completed)
+- **Transition & Scope (`ProCareerEngine`, `ProCareerModels.kt`):**
+  - Replaces `"Version 1 complete"` on `ContractSummaryScreen` with `"Continue career"` up to the end of the season (`end of May`) in which the player turns `23`, when `proCareer.careerEnded = true` and the full **Career Summary** screen unlocks.
+  - Signing a pro contract stops youth tournaments, jobs, allowance, school, trials, and Stage 8 youth scenarios; `PlannerScreen` enters `isProMode` (`4` weekly slots, hiding `STREET_MATCH`, `STUDY`, and `JOB`).
+- **Calendar, Scaling & Energy (`ProCareerEngine`):**
+  - **Aug–May:** `1` turn = `1` week (`4` weeks/month, `4` planner slots/week, `1` league match/week via `PRO_LEAGUE_MATCH`). Weekly energy recovery is `+25` (cap `100`), match energy cost stays `14` (plus `5` extra on `"Work harder"`), wages pay `monthlyWage / 4` per week, happiness carries `-0.75/week`, `7/8` inactivity days/week, and the `12`-week neglect streak pauses while injured.
+  - **June & July:** `1` off-season turn each (`16` planner slots = `4×` weekly plan, `+50` energy recovery, full `monthlyWage`, `0` matches). Age increments every **January**; **January** and **July** are transfer windows.
+- **Divisions, Selection, Role & Trust:**
+  - Pro division levels and wages: `A = 15 (R40,000/mo)`, `B = 12 (R12,000/mo)`, `England League One = 11 (R8,000/mo)`, `C = 8 (R3,000/mo)`, with random opponent `-1..+1`.
+  - Squad selection compares `keyAvg + trust/20 + form(-1,0,1,2) - (2 if red)` against `clubLevel + rand(-1..+2)` (`+3` edge while rival is injured; `4%/week` rival injury for `2–8` weeks). Starts if `>= rival`, `35%` cameo (`1–2` moments) if within `2` below, otherwise unused (`0` moments).
+  - Roles (`Starter 70%+`, `Rotation 40–69%`, `Backup 10–39%`, `Youth < 10%`) recompute monthly from the last `8` fit weeks' start rate.
+  - Coach trust (`0..100`): match rating `>= 7.0` gives `+3`, `< 5.5` gives `-3`, injured weeks `-1`, fit recovery `+2`, `< 20` freezes out (`"You are not in my plans."`); `25%` off-season manager change resets trust to `40 + rep/5`.
+- **Loans, Transfers, Renewals & Free Agency (`MessagesScreen`):**
+  - `CareerScreen` adapts in pro mode to show Club (and parent club while on loan, or `"Free agent"`), Division, Role, Contract ends June YYYY, current Week/Month period, and `Messages` button with unread badge.
+  - `MessagesScreen` houses Coach trust, Role, Transfer window status, `Request loan` (`Youth`/`Backup` `80%`, `Rotation` `30%`, `Starter` `0%`; trust `-3` / `-8` if refused; `1–3` offers 1 level lower until May; parent recall on injury or `50%` in Jan if `avg >= 7.3`), `Request transfer` (`trust -10`, `+30%` acceptance), `Refuse to play` (`rep -5`, `+20%` acceptance, unused until window), and actionable Offer cards (`Accept`/`Decline`, accepting withdraws others; unaccepted offers expire when the window closes).
+  - Contract renewals are offered in May of the final contract year when `trust >= 45`. Unrenewed contracts expire after June into July **Free Agency** (`1–3` monthly offers at/below `keyAvg`, with `C`-level fallback).
+- **Save & Verification:**
+  - Save bumped to `schemaVersion = 12` with `MigrationV11ToV12` (`proCareer = null`, `isProReport = false`).
+  - `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`92/92`** (`DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Prompt12Test` 8, `Stage6Test` 8, `Stage8Test` 8, `Prompt11Test` 7, `Prompt9And10Test` 7, `Prompt13Test` 6, `PlayerGeneratorTest` 4, `StartingWheelTest` 3, `ExampleRobolectricTest` 3, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+  - 100-career simulation (first contract to age 23): `STARTER = 87`, `ROTATION = 6`, `BACKUP = 4`, `YOUTH = 3`; highest levels reached `{15: 3, 12: 38, 11: 15, 8: 44}`; average `190.53` matches, `145.08` goals, `38` free-agency signings.
+  - **Could not test:** Live emulator/on-device rendering, scrolling, and touch interaction across `CareerScreen` (pro mode), `MessagesScreen`, `PlannerScreen` (`4`-slot pro mode), and age-23 `ContractSummaryScreen` (no Android Emulator or ADB available in this container).
+

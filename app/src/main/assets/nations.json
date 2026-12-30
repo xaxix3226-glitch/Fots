@@ -1,0 +1,86 @@
+[
+  {
+    "id": "south_africa",
+    "name": "South Africa",
+    "countryCode": "RSA",
+    "flagEmoji": "🇿🇦",
+    "hometowns": ["Johannesburg", "Cape Town", "Durban", "Pretoria", "Gqeberha", "Bloemfontein"]
+  },
+  {
+    "id": "england",
+    "name": "England",
+    "countryCode": "ENG",
+    "flagEmoji": "🏴󠁧󠁢󠁥󠁮󠁧󠁿",
+    "hometowns": ["London", "Manchester", "Liverpool", "Birmingham", "Newcastle", "Leeds"]
+  },
+  {
+    "id": "spain",
+    "name": "Spain",
+    "countryCode": "ESP",
+    "flagEmoji": "🇪🇸",
+    "hometowns": ["Madrid", "Barcelona", "Valencia", "Seville", "Bilbao"]
+  },
+  {
+    "id": "germany",
+    "name": "Germany",
+    "countryCode": "GER",
+    "flagEmoji": "🇩🇪",
+    "hometowns": ["Berlin", "Munich", "Hamburg", "Cologne", "Dortmund"]
+  },
+  {
+    "id": "france",
+    "name": "France",
+    "countryCode": "FRA",
+    "flagEmoji": "🇫🇷",
+    "hometowns": ["Paris", "Marseille", "Lyon", "Lille", "Nantes"]
+  },
+  {
+    "id": "italy",
+    "name": "Italy",
+    "countryCode": "ITA",
+    "flagEmoji": "🇮🇹",
+    "hometowns": ["Rome", "Milan", "Turin", "Naples", "Florence"]
+  },
+  {
+    "id": "brazil",
+    "name": "Brazil",
+    "countryCode": "BRA",
+    "flagEmoji": "🇧🇷",
+    "hometowns": ["Sao Paulo", "Rio de Janeiro", "Belo Horizonte", "Porto Alegre", "Salvador"]
+  },
+  {
+    "id": "argentina",
+    "name": "Argentina",
+    "countryCode": "ARG",
+    "flagEmoji": "🇦🇷",
+    "hometowns": ["Buenos Aires", "Rosario", "Cordoba", "La Plata", "Mendoza"]
+  },
+  {
+    "id": "portugal",
+    "name": "Portugal",
+    "countryCode": "POR",
+    "flagEmoji": "🇵🇹",
+    "hometowns": ["Lisbon", "Porto", "Braga", "Coimbra", "Faro"]
+  },
+  {
+    "id": "netherlands",
+    "name": "Netherlands",
+    "countryCode": "NED",
+    "flagEmoji": "🇳🇱",
+    "hometowns": ["Amsterdam", "Rotterdam", "Eindhoven", "Utrecht", "Groningen"]
+  },
+  {
+    "id": "nigeria",
+    "name": "Nigeria",
+    "countryCode": "NGA",
+    "flagEmoji": "🇳🇬",
+    "hometowns": ["Lagos", "Abuja", "Kano", "Enugu", "Port Harcourt"]
+  },
+  {
+    "id": "ghana",
+    "name": "Ghana",
+    "countryCode": "GHA",
+    "flagEmoji": "🇬🇭",
+    "hometowns": ["Accra", "Kumasi", "Takoradi", "Tamale", "Cape Coast"]
+  }
+]

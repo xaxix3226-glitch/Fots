@@ -1,0 +1,614 @@
+[
+  {
+    "id": "s01",
+    "condition": "NO_CLUB",
+    "situation": "A scout watching someone else notices you",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Play your game", "outcomes": [ { "percent": 70, "effects": ["V+8"] }, { "percent": 30, "effects": ["V+3"] } ] },
+      { "label": "Show off", "outcomes": [ { "percent": 35, "effects": ["V+16"] }, { "percent": 45, "effects": ["V-2", "A-3"] }, { "percent": 20, "effects": ["injury"] } ] },
+      { "label": "Introduce yourself", "outcomes": [ { "percent": 40, "effects": ["V+10", ">f01"] }, { "percent": 60, "effects": ["H-3"] } ] },
+      { "label": "Set up the other player", "outcomes": [ { "percent": 50, "effects": ["V+6", "passing+.3"] }, { "percent": 50, "effects": ["H+3"] } ] }
+    ]
+  },
+  {
+    "id": "s02",
+    "condition": "NO_CLUB",
+    "situation": "An academy rejects you",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Ask why", "outcomes": [ { "percent": 70, "effects": ["composure+.2", ">f02"] }, { "percent": 30, "effects": ["H-4"] } ] },
+      { "label": "Try a rival", "outcomes": [ { "percent": 40, "effects": ["trialC"] }, { "percent": 60, "effects": ["H-8"] } ] },
+      { "label": "Train alone", "outcomes": [ { "percent": 80, "effects": ["determination+.4", "E-10"] }, { "percent": 20, "effects": ["injury"] } ] },
+      { "label": "Take a break", "outcomes": [ { "percent": 60, "effects": ["H+8", "E+20"] }, { "percent": 40, "effects": ["H-4"] } ] }
+    ]
+  },
+  {
+    "id": "s03",
+    "condition": "CLUB",
+    "situation": "Your coach wants you in another position",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Try it", "outcomes": [ { "percent": 50, "effects": ["T+6", "decisions+.4"] }, { "percent": 50, "effects": ["T+4", "F-5"] } ] },
+      { "label": "Refuse", "outcomes": [ { "percent": 35, "effects": ["T+2"] }, { "percent": 65, "effects": ["T-8"] } ] },
+      { "label": "Ask for a trial month", "outcomes": [ { "percent": 60, "effects": ["T+3", "positioning+.3"] }, { "percent": 40, "effects": ["T-3", ">f03"] } ] }
+    ]
+  },
+  {
+    "id": "s04",
+    "condition": "NO_CLUB",
+    "situation": "Your peers have joined academies; a late chance appears",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Go now", "outcomes": [ { "percent": 50, "effects": ["trialC"] }, { "percent": 50, "effects": ["E-10", "H-5"] } ] },
+      { "label": "Prepare first", "outcomes": [ { "percent": 60, "effects": ["first touch+.4"] }, { "percent": 40, "effects": ["H-6"] } ] },
+      { "label": "Ask your parents to help", "outcomes": [ { "percent": 50, "effects": ["trialB", "M-100"] }, { "percent": 50, "effects": ["H+2"] } ] }
+    ]
+  },
+  {
+    "id": "s05",
+    "condition": "ANY",
+    "situation": "Boots or bus fare for a tournament?",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Boots", "outcomes": [ { "percent": 70, "effects": ["H+5", "M-100"] }, { "percent": 30, "effects": ["M-100", "injury"] } ] },
+      { "label": "Bus fare", "outcomes": [ { "percent": 60, "effects": ["M-60", "V+6"] }, { "percent": 40, "effects": ["M-60"] } ] },
+      { "label": "Borrow boots", "outcomes": [ { "percent": 50, "effects": ["V+4"] }, { "percent": 30, "effects": ["F-5"] }, { "percent": 20, "effects": ["A+3", "V+4"] } ] },
+      { "label": "Walk there", "outcomes": [ { "percent": 60, "effects": ["stamina+.3", "E-15"] }, { "percent": 40, "effects": ["E-25", "F-8"] } ] }
+    ]
+  },
+  {
+    "id": "s06",
+    "condition": "SCHOOL",
+    "situation": "An exam clashes with a final",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Exam", "outcomes": [ { "percent": 80, "effects": ["S+12", "R-2"] }, { "percent": 20, "effects": ["S+8", "T-4"] } ] },
+      { "label": "Final", "outcomes": [ { "percent": 40, "effects": ["R+6", "V+8", "S-15"] }, { "percent": 60, "effects": ["S-15", "H-6"] } ] },
+      { "label": "Ask to write later", "outcomes": [ { "percent": 45, "effects": ["S+6", "V+5"] }, { "percent": 55, "effects": ["S-8", "E-10"] } ] }
+    ]
+  },
+  {
+    "id": "s07",
+    "condition": "CLUB",
+    "situation": "A new signing in your position asks for help",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Help him", "outcomes": [ { "percent": 60, "effects": ["A+6", "leadership+.3", ">f04"] }, { "percent": 40, "effects": ["T+2"] } ] },
+      { "label": "Keep quiet", "outcomes": [ { "percent": 60, "effects": ["F+5"] }, { "percent": 40, "effects": ["A-6"] } ] },
+      { "label": "Train together", "outcomes": [ { "percent": 70, "effects": ["work rate+.3", "E-10"] }, { "percent": 30, "effects": ["injury"] } ] }
+    ]
+  },
+  {
+    "id": "s08",
+    "condition": "CLUB",
+    "situation": "The coach blames you for a teammate's mistake",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Stay calm", "outcomes": [ { "percent": 75, "effects": ["composure+.4"] }, { "percent": 25, "effects": ["H-5"] } ] },
+      { "label": "Argue", "outcomes": [ { "percent": 30, "effects": ["T+6"] }, { "percent": 70, "effects": ["T-10"] } ] },
+      { "label": "Speak privately", "outcomes": [ { "percent": 65, "effects": ["T+4", "leadership+.2"] }, { "percent": 35, "effects": ["T-3"] } ] },
+      { "label": "Name the teammate", "outcomes": [ { "percent": 25, "effects": ["T+3", "A-8"] }, { "percent": 75, "effects": ["T-6", "A-10"] } ] }
+    ]
+  },
+  {
+    "id": "s09",
+    "condition": "SCHOOL",
+    "situation": "Friends want you out the night before a match",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Stay in", "outcomes": [ { "percent": 75, "effects": ["E+10", "H-4"] }, { "percent": 25, "effects": ["E+10", "concentration+.3"] } ] },
+      { "label": "Go out", "outcomes": [ { "percent": 50, "effects": ["H+10", "E-20"] }, { "percent": 30, "effects": ["H+8", "E-20", "T-6"] }, { "percent": 20, "effects": ["injury"] } ] },
+      { "label": "Go briefly", "outcomes": [ { "percent": 65, "effects": ["H+5", "E-5"] }, { "percent": 35, "effects": ["E-15", "F-5"] } ] }
+    ]
+  },
+  {
+    "id": "s10",
+    "condition": "ANY",
+    "situation": "You shoot up in height and feel off balance",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Balance drills", "outcomes": [ { "percent": 70, "effects": ["balance+.4", "E-10"] }, { "percent": 30, "effects": ["E-10"] } ] },
+      { "label": "Build strength", "outcomes": [ { "percent": 60, "effects": ["strength+.4"] }, { "percent": 40, "effects": ["injury"] } ] },
+      { "label": "Wait it out", "outcomes": [ { "percent": 60, "effects": ["F-5"] }, { "percent": 40, "effects": ["H+3", "jumping+.3"] } ] }
+    ]
+  },
+  {
+    "id": "s11",
+    "condition": "ANY",
+    "situation": "A parent's new job may move your family",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Support it", "outcomes": [ { "percent": 50, "effects": ["H-8", "determination+.4"] }, { "percent": 50, "effects": ["H+4", "V+6"] } ] },
+      { "label": "Ask to stay", "outcomes": [ { "percent": 45, "effects": ["H+5"] }, { "percent": 55, "effects": ["H-6"] } ] },
+      { "label": "Suggest a compromise", "outcomes": [ { "percent": 60, "effects": ["H+3", "decisions+.3"] }, { "percent": 40, "effects": ["E-15"] } ] }
+    ]
+  },
+  {
+    "id": "s12",
+    "condition": "CLUB",
+    "situation": "Your best friend is released",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Stay in touch", "outcomes": [ { "percent": 70, "effects": ["H+4", ">f05"] }, { "percent": 30, "effects": ["E-5"] } ] },
+      { "label": "Speak to the coach for him", "outcomes": [ { "percent": 20, "effects": ["T+3", "A+6"] }, { "percent": 80, "effects": ["T-4", "A+4"] } ] },
+      { "label": "Focus on yourself", "outcomes": [ { "percent": 60, "effects": ["concentration+.3"] }, { "percent": 40, "effects": ["H-7"] } ] }
+    ]
+  },
+  {
+    "id": "s13",
+    "condition": "ANY",
+    "situation": "An agent offers a big trial for a fee",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Pay him", "outcomes": [ { "percent": 25, "effects": ["M-100", "trialB"] }, { "percent": 75, "effects": ["M-100", "H-8"] } ] },
+      { "label": "Check his story", "outcomes": [ { "percent": 70, "effects": ["decisions+.4"] }, { "percent": 30, "effects": ["M-20", "trialC"] } ] },
+      { "label": "Walk away", "outcomes": [ { "percent": 85, "effects": ["decisions+.2"] }, { "percent": 15, "effects": ["H-3"] } ] }
+    ]
+  },
+  {
+    "id": "s14",
+    "condition": "CLUB",
+    "situation": "The usual penalty taker is off",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Take it", "outcomes": [ { "percent": 55, "effects": ["R+4", "penalties+.4"] }, { "percent": 45, "effects": ["H-6", "composure+.2"] } ] },
+      { "label": "Give it to a teammate", "outcomes": [ { "percent": 60, "effects": ["A+4"] }, { "percent": 40, "effects": ["T-3"] } ] },
+      { "label": "Let the coach decide", "outcomes": [ { "percent": 70, "effects": ["T+2"] }, { "percent": 30, "effects": ["T+4", "penalties+.3"] } ] }
+    ]
+  },
+  {
+    "id": "s15",
+    "condition": "ANY",
+    "situation": "A clip of you goes viral",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Enjoy it", "outcomes": [ { "percent": 50, "effects": ["R+8", "H+5"] }, { "percent": 50, "effects": ["R+6", "F-6", ">f06"] } ] },
+      { "label": "Ignore it", "outcomes": [ { "percent": 70, "effects": ["concentration+.3", "R+3"] }, { "percent": 30, "effects": ["R+2"] } ] },
+      { "label": "Post more", "outcomes": [ { "percent": 35, "effects": ["R+10", "V+8"] }, { "percent": 65, "effects": ["A-6", "T-4"] } ] }
+    ]
+  },
+  {
+    "id": "s16",
+    "condition": "ANY",
+    "situation": "A sore knee before a big week",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Tell someone", "outcomes": [ { "percent": 75, "effects": ["E+10", "T+2"] }, { "percent": 25, "effects": ["T-3"] } ] },
+      { "label": "Play through it", "outcomes": [ { "percent": 55, "effects": ["determination+.4"] }, { "percent": 45, "effects": ["injury"] } ] },
+      { "label": "Light training only", "outcomes": [ { "percent": 70, "effects": ["E+5"] }, { "percent": 30, "effects": ["injury"] } ] }
+    ]
+  },
+  {
+    "id": "s17",
+    "condition": "ANY",
+    "situation": "An older street player challenges you",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Accept", "outcomes": [ { "percent": 45, "effects": ["flair+.5", "R+2"] }, { "percent": 40, "effects": ["H-4"] }, { "percent": 15, "effects": ["injury"] } ] },
+      { "label": "Decline", "outcomes": [ { "percent": 80, "effects": ["E+5"] }, { "percent": 20, "effects": ["R-3"] } ] },
+      { "label": "Ask him to teach you", "outcomes": [ { "percent": 50, "effects": ["dribbling+.4", ">f07"] }, { "percent": 50, "effects": ["H-2"] } ] }
+    ]
+  },
+  {
+    "id": "s18",
+    "condition": "ANY",
+    "situation": "No lift to training",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Walk", "outcomes": [ { "percent": 70, "effects": ["stamina+.3", "E-15"] }, { "percent": 30, "effects": ["E-25", "injury"] } ] },
+      { "label": "Skip", "outcomes": [ { "percent": 50, "effects": ["E+10", "T-5"] }, { "percent": 50, "effects": ["E+10"] } ] },
+      { "label": "Ask a teammate's family", "outcomes": [ { "percent": 65, "effects": ["A+3"] }, { "percent": 35, "effects": ["T-3"] } ] },
+      { "label": "Pay for transport", "outcomes": [ { "percent": 85, "effects": ["M-40", "T+2"] }, { "percent": 15, "effects": ["M-40"] } ] }
+    ]
+  },
+  {
+    "id": "s19",
+    "condition": "SCHOOL",
+    "situation": "A teacher says football is a waste of time",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Prove grades matter", "outcomes": [ { "percent": 70, "effects": ["S+8"] }, { "percent": 30, "effects": ["S+3", "H-4"] } ] },
+      { "label": "Ignore her", "outcomes": [ { "percent": 60, "effects": ["determination+.3", "S-5"] }, { "percent": 40, "effects": ["S-10"] } ] },
+      { "label": "Show her your plan", "outcomes": [ { "percent": 50, "effects": ["S+10", "H+5"] }, { "percent": 50, "effects": ["H-2"] } ] }
+    ]
+  },
+  {
+    "id": "s20",
+    "condition": "ANY",
+    "situation": "A neighbour offers weekend coaching",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Accept", "outcomes": [ { "percent": 65, "effects": ["passing+.4", "E-15"] }, { "percent": 35, "effects": ["passing+.2", "injury", "E-15"] } ] },
+      { "label": "Once a month", "outcomes": [ { "percent": 80, "effects": ["passing+.2", "E-5"] }, { "percent": 20, "effects": ["H+2"] } ] },
+      { "label": "Decline", "outcomes": [ { "percent": 70, "effects": ["H+4"] }, { "percent": 30, "effects": ["E+5"] } ] }
+    ]
+  },
+  {
+    "id": "s21",
+    "condition": "CLUB",
+    "situation": "A teammate is being mocked",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Defend him", "outcomes": [ { "percent": 70, "effects": ["A+5", "leadership+.4", ">f08"] }, { "percent": 30, "effects": ["A-5", "H-3"] } ] },
+      { "label": "Tell the coach", "outcomes": [ { "percent": 60, "effects": ["T+3", "A+2"] }, { "percent": 40, "effects": ["A-7"] } ] },
+      { "label": "Stay quiet", "outcomes": [ { "percent": 75, "effects": ["H-4"] }, { "percent": 25, "effects": ["H-2"] } ] }
+    ]
+  },
+  {
+    "id": "s22",
+    "condition": "CLUB",
+    "situation": "The favourite keeps being picked over you",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Train harder", "outcomes": [ { "percent": 60, "effects": ["work rate+.4", "T+4", "E-15"] }, { "percent": 40, "effects": ["E-20"] } ] },
+      { "label": "Confront the coach", "outcomes": [ { "percent": 30, "effects": ["T+10"] }, { "percent": 70, "effects": ["T-10"] } ] },
+      { "label": "Ask what to improve", "outcomes": [ { "percent": 75, "effects": ["T+4", "decisions+.3"] }, { "percent": 25, "effects": ["H-5"] } ] },
+      { "label": "Look elsewhere", "outcomes": [ { "percent": 35, "effects": ["trialB", "T-5"] }, { "percent": 65, "effects": ["T-8"] } ] }
+    ]
+  },
+  {
+    "id": "s23",
+    "condition": "ANY",
+    "situation": "Rain floods your pitch",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Play anyway", "outcomes": [ { "percent": 70, "effects": ["balance+.4"] }, { "percent": 30, "effects": ["injury"] } ] },
+      { "label": "Juggle indoors", "outcomes": [ { "percent": 75, "effects": ["first touch+.3"] }, { "percent": 25, "effects": ["H-2"] } ] },
+      { "label": "Rest", "outcomes": [ { "percent": 85, "effects": ["E+15"] }, { "percent": 15, "effects": ["H-4"] } ] }
+    ]
+  },
+  {
+    "id": "s24",
+    "condition": "ANY",
+    "situation": "A younger kid asks you to coach him",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Teach him", "outcomes": [ { "percent": 70, "effects": ["leadership+.3", "H+4", ">f09"] }, { "percent": 30, "effects": ["E-10"] } ] },
+      { "label": "One session", "outcomes": [ { "percent": 80, "effects": ["H+3"] }, { "percent": 20, "effects": ["leadership+.3"] } ] },
+      { "label": "Too busy", "outcomes": [ { "percent": 75, "effects": ["E+5"] }, { "percent": 25, "effects": ["H-3"] } ] }
+    ]
+  },
+  {
+    "id": "s25",
+    "condition": "NO_CLUB",
+    "situation": "A local coach offers your tournament entry fee",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Accept", "outcomes": [ { "percent": 70, "effects": ["M+60", "V+4"] }, { "percent": 30, "effects": ["M+60", "E-10"] } ] },
+      { "label": "Offer to work it off", "outcomes": [ { "percent": 60, "effects": ["M+60", "T+4", "E-10"] }, { "percent": 40, "effects": ["M+60", "R+3"] } ] },
+      { "label": "Refuse", "outcomes": [ { "percent": 70, "effects": ["determination+.3"] }, { "percent": 30, "effects": ["H-4"] } ] }
+    ]
+  },
+  {
+    "id": "s26",
+    "condition": "ANY",
+    "situation": "People laugh after you miss",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Practise alone", "outcomes": [ { "percent": 75, "effects": ["shooting+.4", "E-10"] }, { "percent": 25, "effects": ["E-10", "H-3"] } ] },
+      { "label": "Laugh along", "outcomes": [ { "percent": 70, "effects": ["H+4", "composure+.2"] }, { "percent": 30, "effects": ["H-2"] } ] },
+      { "label": "Snap back", "outcomes": [ { "percent": 25, "effects": ["A+2", "aggression+.3"] }, { "percent": 75, "effects": ["A-6", "R-2"] } ] }
+    ]
+  },
+  {
+    "id": "s27",
+    "condition": "ANY",
+    "situation": "A rival taunts you",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Answer on the pitch", "outcomes": [ { "percent": 55, "effects": ["F+6", "composure+.3"] }, { "percent": 45, "effects": ["F-5"] } ] },
+      { "label": "Ignore him", "outcomes": [ { "percent": 75, "effects": ["concentration+.3"] }, { "percent": 25, "effects": ["H-3"] } ] },
+      { "label": "Shove him", "outcomes": [ { "percent": 35, "effects": ["aggression+.3"] }, { "percent": 65, "effects": ["R-5", "T-6"] } ] }
+    ]
+  },
+  {
+    "id": "s28",
+    "condition": "CLUB",
+    "situation": "You are offered the armband",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Take it", "outcomes": [ { "percent": 60, "effects": ["leadership+.6", "A+3"] }, { "percent": 40, "effects": ["H-5", "F-5"] } ] },
+      { "label": "Suggest another player", "outcomes": [ { "percent": 70, "effects": ["A+4"] }, { "percent": 30, "effects": ["T-3"] } ] },
+      { "label": "Decline", "outcomes": [ { "percent": 70, "effects": ["composure+.1"] }, { "percent": 30, "effects": ["T-5"] } ] }
+    ]
+  },
+  {
+    "id": "s29",
+    "condition": "CLUB",
+    "situation": "Extra training or a family celebration?",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Training", "outcomes": [ { "percent": 65, "effects": ["T+4", "H-6"] }, { "percent": 35, "effects": ["H-10", "injury"] } ] },
+      { "label": "Family", "outcomes": [ { "percent": 75, "effects": ["H+10", "T-2"] }, { "percent": 25, "effects": ["H+10", "T-6"] } ] },
+      { "label": "Both, briefly", "outcomes": [ { "percent": 55, "effects": ["H+6", "T+2"] }, { "percent": 45, "effects": ["E-20"] } ] }
+    ]
+  },
+  {
+    "id": "s30",
+    "condition": "ANY",
+    "situation": "A place in an older tournament",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Join", "outcomes": [ { "percent": 40, "effects": ["V+12", "strength+.3"] }, { "percent": 35, "effects": ["H-4"] }, { "percent": 25, "effects": ["injury"] } ] },
+      { "label": "Play one match", "outcomes": [ { "percent": 60, "effects": ["V+5"] }, { "percent": 40, "effects": ["E-10"] } ] },
+      { "label": "Stay with your age", "outcomes": [ { "percent": 80, "effects": ["H+2", "F+3"] }, { "percent": 20, "effects": ["V-2"] } ] }
+    ]
+  },
+  {
+    "id": "s31",
+    "condition": "SCHOOL",
+    "situation": "You are struggling in class",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Get a tutor", "outcomes": [ { "percent": 75, "effects": ["M-80", "S+14"] }, { "percent": 25, "effects": ["M-80", "S+6"] } ] },
+      { "label": "Study with teammates", "outcomes": [ { "percent": 60, "effects": ["S+8", "A+3"] }, { "percent": 40, "effects": ["S+2", "H+4"] } ] },
+      { "label": "Leave it", "outcomes": [ { "percent": 80, "effects": ["S-10"] }, { "percent": 20, "effects": ["S-4"] } ] }
+    ]
+  },
+  {
+    "id": "s32",
+    "condition": "ANY",
+    "situation": "A shop offers boots for a photo",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Accept", "outcomes": [ { "percent": 65, "effects": ["R+4", "H+3"] }, { "percent": 35, "effects": ["R+2", "A-4"] } ] },
+      { "label": "Ask for transport money too", "outcomes": [ { "percent": 30, "effects": ["M+100", "R+3"] }, { "percent": 70, "effects": ["H-3"] } ] },
+      { "label": "Decline", "outcomes": [ { "percent": 80, "effects": ["concentration+.2"] }, { "percent": 20, "effects": ["R-1"] } ] }
+    ]
+  },
+  {
+    "id": "s33",
+    "condition": "CLUB",
+    "situation": "A senior player offers advice",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Listen", "outcomes": [ { "percent": 70, "effects": ["positioning+.4", "E-5"] }, { "percent": 30, "effects": ["decisions+.5", ">f10"] } ] },
+      { "label": "Ask for extra drills", "outcomes": [ { "percent": 60, "effects": ["marking+.4", "E-15"] }, { "percent": 40, "effects": ["injury"] } ] },
+      { "label": "Head home", "outcomes": [ { "percent": 80, "effects": ["E+10"] }, { "percent": 20, "effects": ["T-3"] } ] }
+    ]
+  },
+  {
+    "id": "s34",
+    "condition": "CLUB",
+    "situation": "The squad breaks curfew",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Say no", "outcomes": [ { "percent": 75, "effects": ["T+5", "A-5"] }, { "percent": 25, "effects": ["T+5", "A+3"] } ] },
+      { "label": "Join", "outcomes": [ { "percent": 55, "effects": ["A+6"] }, { "percent": 45, "effects": ["A+4", "T-12"] } ] },
+      { "label": "Talk them out of it", "outcomes": [ { "percent": 35, "effects": ["A+5", "leadership+.6", "T+6"] }, { "percent": 65, "effects": ["A-6"] } ] }
+    ]
+  },
+  {
+    "id": "s35",
+    "condition": "ANY",
+    "situation": "You feel burnt out",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Take a break", "outcomes": [ { "percent": 70, "effects": ["E+25", "H+10", "T-3"] }, { "percent": 30, "effects": ["E+25", "F-6"] } ] },
+      { "label": "Push on", "outcomes": [ { "percent": 40, "effects": ["determination+.5", "H-8"] }, { "percent": 60, "effects": ["H-15", "injury"] } ] },
+      { "label": "Talk to someone", "outcomes": [ { "percent": 80, "effects": ["H+12", "composure+.2"] }, { "percent": 20, "effects": ["H+5"] } ] },
+      { "label": "Change your routine", "outcomes": [ { "percent": 65, "effects": ["E+10", "H+6"] }, { "percent": 35, "effects": ["E+5"] } ] }
+    ]
+  },
+  {
+    "id": "s36",
+    "condition": "CLUB",
+    "situation": "A bigger academy shows interest",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Tell your coach", "outcomes": [ { "percent": 55, "effects": ["T+4", "trialA"] }, { "percent": 45, "effects": ["T+4"] } ] },
+      { "label": "Keep it quiet", "outcomes": [ { "percent": 60, "effects": ["trialA"] }, { "percent": 40, "effects": ["trialA", "T-15"] } ] },
+      { "label": "Ignore it", "outcomes": [ { "percent": 80, "effects": ["T+5"] }, { "percent": 20, "effects": ["H-5"] } ] }
+    ]
+  },
+  {
+    "id": "s37",
+    "condition": "ANY",
+    "situation": "Your sibling wants to play all weekend",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Play", "outcomes": [ { "percent": 75, "effects": ["H+8", "flair+.2"] }, { "percent": 25, "effects": ["E-10"] } ] },
+      { "label": "Make it training", "outcomes": [ { "percent": 60, "effects": ["passing+.3", "H+4"] }, { "percent": 40, "effects": ["H-3"] } ] },
+      { "label": "Train alone", "outcomes": [ { "percent": 70, "effects": ["passing+.2", "H-3"] }, { "percent": 30, "effects": ["H-6"] } ] }
+    ]
+  },
+  {
+    "id": "s38",
+    "condition": "CLUB",
+    "situation": "You are benched for the first time",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Ask what to fix", "outcomes": [ { "percent": 75, "effects": ["T+5", "decisions+.3"] }, { "percent": 25, "effects": ["T+1"] } ] },
+      { "label": "Work silently", "outcomes": [ { "percent": 60, "effects": ["work rate+.3", "T+3"] }, { "percent": 40, "effects": ["H-5"] } ] },
+      { "label": "Sulk", "outcomes": [ { "percent": 85, "effects": ["H-5", "T-6"] }, { "percent": 15, "effects": ["T+1"] } ] }
+    ]
+  },
+  {
+    "id": "s39",
+    "condition": "ANY",
+    "situation": "A coach spots your weak foot",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Do his drills", "outcomes": [ { "percent": 70, "effects": ["weak foot+.6", "E-10"] }, { "percent": 30, "effects": ["weak foot+.3", "injury"] } ] },
+      { "label": "Practise your own way", "outcomes": [ { "percent": 55, "effects": ["weak foot+.3"] }, { "percent": 45, "effects": ["E-5"] } ] },
+      { "label": "Not now", "outcomes": [ { "percent": 85, "effects": ["E+5"] }, { "percent": 15, "effects": ["H-2"] } ] }
+    ]
+  },
+  {
+    "id": "s40",
+    "condition": "JOB",
+    "situation": "Your boss wants extra shifts before a tournament",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Work", "outcomes": [ { "percent": 70, "effects": ["M+200", "E-25"] }, { "percent": 30, "effects": ["M+200", "F-8"] } ] },
+      { "label": "Say no", "outcomes": [ { "percent": 70, "effects": ["E+5"] }, { "percent": 30, "effects": ["M-100"] } ] },
+      { "label": "Swap shifts", "outcomes": [ { "percent": 55, "effects": ["M+80", "E-10"] }, { "percent": 45, "effects": ["M-50"] } ] }
+    ]
+  },
+  {
+    "id": "s41",
+    "condition": "ANY",
+    "situation": "Your boot splits in a final",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Borrow a pair", "outcomes": [ { "percent": 60, "effects": ["F-5", "composure+.3"] }, { "percent": 40, "effects": ["A+4"] } ] },
+      { "label": "Tape it up", "outcomes": [ { "percent": 50, "effects": ["R+3"] }, { "percent": 30, "effects": ["F-10"] }, { "percent": 20, "effects": ["injury"] } ] },
+      { "label": "Ask to come off", "outcomes": [ { "percent": 60, "effects": ["T-4"] }, { "percent": 40, "effects": ["H-8"] } ] }
+    ]
+  },
+  {
+    "id": "s42",
+    "condition": "CLUB",
+    "situation": "A small club wants you while your academy wants you to stay",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Stay", "outcomes": [ { "percent": 65, "effects": ["T+8"] }, { "percent": 35, "effects": ["T+3", "H-4"] } ] },
+      { "label": "Meet them", "outcomes": [ { "percent": 55, "effects": ["trialC", "T-6"] }, { "percent": 45, "effects": ["trialC"] } ] },
+      { "label": "Ask your parents", "outcomes": [ { "percent": 75, "effects": ["decisions+.3", "H+3"] }, { "percent": 25, "effects": ["H-5"] } ] }
+    ]
+  },
+  {
+    "id": "s43",
+    "condition": "CLUB",
+    "situation": "Your club is in trouble and coaches leave",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Stay loyal", "outcomes": [ { "percent": 55, "effects": ["A+6", "R+3", "T+8"] }, { "percent": 45, "effects": ["H-8"] } ] },
+      { "label": "Look around", "outcomes": [ { "percent": 45, "effects": ["trialB"] }, { "percent": 55, "effects": ["T-8"] } ] },
+      { "label": "Help out", "outcomes": [ { "percent": 70, "effects": ["leadership+.4", "M-50"] }, { "percent": 30, "effects": ["E-15", "A+5"] } ] }
+    ]
+  },
+  {
+    "id": "s44",
+    "condition": "NO_CLUB",
+    "situation": "A coach who rejected you returns",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Hear him out", "outcomes": [ { "percent": 65, "effects": ["trialB"] }, { "percent": 35, "effects": ["trialC"] } ] },
+      { "label": "Ask what changed", "outcomes": [ { "percent": 60, "effects": ["trialB", "composure+.2"] }, { "percent": 40, "effects": ["H+4"] } ] },
+      { "label": "Turn him down", "outcomes": [ { "percent": 70, "effects": ["determination+.5"] }, { "percent": 30, "effects": ["H-6"] } ] }
+    ]
+  },
+  {
+    "id": "s45",
+    "condition": "CLUB",
+    "situation": "Hurt before a contract decision",
+    "isFollowUp": false,
+    "choices": [
+      { "label": "Tell the physio", "outcomes": [ { "percent": 75, "effects": ["T+4", "E+15"] }, { "percent": 25, "effects": ["T-4", "E+15"] } ] },
+      { "label": "Hide it", "outcomes": [ { "percent": 45, "effects": ["T+5"] }, { "percent": 55, "effects": ["injury", "T-8"] } ] },
+      { "label": "Ask the physio for a safe plan", "outcomes": [ { "percent": 60, "effects": ["F-5", "T+3"] }, { "percent": 40, "effects": ["injury"] } ] }
+    ]
+  },
+  {
+    "id": "f01",
+    "condition": "ANY",
+    "situation": "The scout remembers you",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Invite him to watch", "outcomes": [ { "percent": 60, "effects": ["trialB"] }, { "percent": 40, "effects": ["V+5"] } ] },
+      { "label": "Thank him", "outcomes": [ { "percent": 80, "effects": ["V+8"] }, { "percent": 20, "effects": ["H+2"] } ] },
+      { "label": "Ask for advice", "outcomes": [ { "percent": 70, "effects": ["decisions+.4"] }, { "percent": 30, "effects": ["trialC"] } ] }
+    ]
+  },
+  {
+    "id": "f02",
+    "condition": "ANY",
+    "situation": "You have worked on what the academy asked for",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Return", "outcomes": [ { "percent": 55, "effects": ["trialB"] }, { "percent": 45, "effects": ["H-6"] } ] },
+      { "label": "Send a message first", "outcomes": [ { "percent": 60, "effects": ["trialC"] }, { "percent": 40, "effects": ["H-3"] } ] },
+      { "label": "Stay away", "outcomes": [ { "percent": 70, "effects": ["determination+.3"] }, { "percent": 30, "effects": ["H-4"] } ] }
+    ]
+  },
+  {
+    "id": "f03",
+    "condition": "CLUB",
+    "situation": "Your trial month in the new position ends",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Keep it", "outcomes": [ { "percent": 60, "effects": ["T+8", "positioning+.4"] }, { "percent": 40, "effects": ["F-4"] } ] },
+      { "label": "Go back", "outcomes": [ { "percent": 55, "effects": ["T+2", "F+4"] }, { "percent": 45, "effects": ["T-6"] } ] },
+      { "label": "Ask to play both", "outcomes": [ { "percent": 40, "effects": ["decisions+.6"] }, { "percent": 60, "effects": ["T-3"] } ] }
+    ]
+  },
+  {
+    "id": "f04",
+    "condition": "CLUB",
+    "situation": "The new signing now competes for your place",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Fight fairly", "outcomes": [ { "percent": 60, "effects": ["work rate+.4", "T+4"] }, { "percent": 40, "effects": ["T-6"] } ] },
+      { "label": "Keep helping", "outcomes": [ { "percent": 65, "effects": ["A+6", "T+5"] }, { "percent": 35, "effects": ["H-5"] } ] },
+      { "label": "Avoid him", "outcomes": [ { "percent": 50, "effects": ["F+4"] }, { "percent": 50, "effects": ["A-6"] } ] }
+    ]
+  },
+  {
+    "id": "f05",
+    "condition": "CLUB",
+    "situation": "Your released friend invites you to his new team's game",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Go", "outcomes": [ { "percent": 70, "effects": ["H+8"] }, { "percent": 30, "effects": ["H+8", "V+4"] } ] },
+      { "label": "Send a message", "outcomes": [ { "percent": 80, "effects": ["H+3"] }, { "percent": 20, "effects": ["H-2"] } ] },
+      { "label": "Skip it", "outcomes": [ { "percent": 60, "effects": ["E+8"] }, { "percent": 40, "effects": ["H-6"] } ] }
+    ]
+  },
+  {
+    "id": "f06",
+    "condition": "ANY",
+    "situation": "The fame brings pressure before a big match",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Embrace it", "outcomes": [ { "percent": 45, "effects": ["R+6", "F+6"] }, { "percent": 55, "effects": ["F-8"] } ] },
+      { "label": "Stay off your phone", "outcomes": [ { "percent": 80, "effects": ["concentration+.4"] }, { "percent": 20, "effects": ["H-2"] } ] },
+      { "label": "Ask for advice", "outcomes": [ { "percent": 70, "effects": ["composure+.4"] }, { "percent": 30, "effects": ["E+5"] } ] }
+    ]
+  },
+  {
+    "id": "f07",
+    "condition": "ANY",
+    "situation": "The street player invites you to his team",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Join for a game", "outcomes": [ { "percent": 60, "effects": ["flair+.5", "V+4"] }, { "percent": 25, "effects": ["H-3"] }, { "percent": 15, "effects": ["injury"] } ] },
+      { "label": "Keep learning", "outcomes": [ { "percent": 75, "effects": ["dribbling+.4", "E-10"] }, { "percent": 25, "effects": ["E-10"] } ] },
+      { "label": "Say no", "outcomes": [ { "percent": 80, "effects": ["E+5"] }, { "percent": 20, "effects": ["H-3"] } ] }
+    ]
+  },
+  {
+    "id": "f08",
+    "condition": "CLUB",
+    "situation": "The teammate you defended repays you",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Accept his help", "outcomes": [ { "percent": 70, "effects": ["A+5", "F+5"] }, { "percent": 30, "effects": ["passing+.4"] } ] },
+      { "label": "Meet his family", "outcomes": [ { "percent": 65, "effects": ["H+8"] }, { "percent": 35, "effects": ["M+100"] } ] },
+      { "label": "Say there is no debt", "outcomes": [ { "percent": 75, "effects": ["leadership+.3"] }, { "percent": 25, "effects": ["A+2"] } ] }
+    ]
+  },
+  {
+    "id": "f09",
+    "condition": "ANY",
+    "situation": "The kid's parent praises you to a club contact",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Meet the contact", "outcomes": [ { "percent": 40, "effects": ["trialC"] }, { "percent": 60, "effects": ["V+8"] } ] },
+      { "label": "Thank them", "outcomes": [ { "percent": 80, "effects": ["R+5"] }, { "percent": 20, "effects": ["H+4"] } ] },
+      { "label": "Ask for paid lessons", "outcomes": [ { "percent": 50, "effects": ["M+150"] }, { "percent": 50, "effects": ["R-2"] } ] }
+    ]
+  },
+  {
+    "id": "f10",
+    "condition": "CLUB",
+    "situation": "The senior player recommends you to the coach",
+    "isFollowUp": true,
+    "choices": [
+      { "label": "Prove it", "outcomes": [ { "percent": 60, "effects": ["T+10"] }, { "percent": 40, "effects": ["T-4", "E-10"] } ] },
+      { "label": "Stay humble", "outcomes": [ { "percent": 80, "effects": ["T+5", "A+3"] }, { "percent": 20, "effects": ["T+2"] } ] },
+      { "label": "Ask to start", "outcomes": [ { "percent": 30, "effects": ["T+8"] }, { "percent": 70, "effects": ["T-6"] } ] }
+    ]
+  }
+]
