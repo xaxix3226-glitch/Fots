@@ -1,5 +1,6 @@
 package com.example
 
+import org.robolectric.annotation.Config
 import com.example.domain.logic.LeagueSelectionOutcome
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
