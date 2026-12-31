@@ -23,6 +23,7 @@ import com.example.data.JsonFileSaveRepository
 import com.example.ui.AppRoute
 import com.example.ui.MainViewModel
 import com.example.ui.SaveUiStatus
+import com.example.ui.screens.LeagueTableScreen
 import com.example.ui.screens.AttributesScreen
 import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.ClubWheelScreen
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
                 onOpportunitiesClicked = viewModel::onOpenOpportunities,
                 onMessagesClicked = viewModel::onOpenMessages,
                 onTrophiesClicked = viewModel::onOpenTrophies,
+                onLeagueTableClicked = viewModel::onOpenLeagueTable,
                 onViewSummaryClicked = viewModel::onOpenContractSummary,
                 onPlayMonthClicked = viewModel::onPlayMonthClicked,
                 onBack = viewModel::onNavigateBack,
@@ -432,6 +434,18 @@ class MainActivity : ComponentActivity() {
                 onDeclineOffer = viewModel::onDeclineProOffer,
                 onBack = viewModel::onReturnToCareer,
               )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.LEAGUE_TABLE -> {
+            val league = uiState.activeSave?.let { viewModel.leagueTableFor(it) }
+            if (league != null) {
+              LeagueTableScreen(league = league, onBack = viewModel::onReturnToCareer)
             } else {
               StartScreen(
                 saveStatus = uiState.saveStatus,

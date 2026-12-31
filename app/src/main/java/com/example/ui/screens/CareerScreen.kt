@@ -80,6 +80,7 @@ fun CareerScreen(
   parentClub: ClubDefinition? = null,
   onMessagesClicked: () -> Unit = {},
   onTrophiesClicked: () -> Unit = {},
+  onLeagueTableClicked: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
@@ -207,6 +208,18 @@ fun CareerScreen(
                   text = stringResource(id = R.string.action_attributes),
                   style = MaterialTheme.typography.labelLarge,
                 )
+              }
+            }
+
+            if (!isPro && currentClub != null) {
+              OutlinedButton(
+                onClick = onLeagueTableClicked,
+                enabled = !isBusy,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, NavyOutline),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("career_league_button"),
+              ) {
+                Text(text = "League table", style = MaterialTheme.typography.labelLarge)
               }
             }
 

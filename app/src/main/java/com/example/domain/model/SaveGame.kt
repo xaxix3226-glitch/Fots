@@ -69,6 +69,7 @@ data class SaveGame(
   val seasonTally: PlayerTally = PlayerTally(),
   val careerTally: PlayerTally = PlayerTally(),
   val seasonHistory: List<SeasonRecord> = emptyList(),
+  val academyLeague: AcademyLeague? = null,
 ) {
   init {
     require(schemaVersion >= 1) { "schemaVersion must be >= 1, got $schemaVersion" }

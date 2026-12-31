@@ -664,6 +664,7 @@ class Stage6MonthCoordinator(
                       leagueMatchSummaries = run.leagueMatchSummaries + "Match $matchNum: rested by coach.",
                     ),
                 )
+              currentSave = playLeagueRounds(currentSave, run.startDate, matchNum, 1)
               continue
             }
             LeagueSelectionOutcome.SKIPPED -> {
@@ -677,6 +678,7 @@ class Stage6MonthCoordinator(
                       leagueMatchSummaries = run.leagueMatchSummaries + "Match $matchNum: unselected.",
                     ),
                 )
+              currentSave = playLeagueRounds(currentSave, run.startDate, matchNum, 1)
               continue
             }
             LeagueSelectionOutcome.CAMEO,
@@ -1079,6 +1081,11 @@ class Stage6MonthCoordinator(
           ),
       ).recordMatch(match)
 
+    if (isLeagueMatch) {
+      val result = LeagueResult(match.opponentName, match.teamGoals, match.oppGoals)
+      updated = playLeagueRounds(updated, run.startDate, run.leagueMatchesAttempted, 1, result)
+    }
+
     if (!isLeagueMatch && stage7Engine != null) {
       val scoutRng = Random(match.seed xor 0x9E3779B97F4A7C15UL.toLong())
       val scout = stage7Engine.rollScoutEncounter(updated, isTournament = false, lastFormRating = match.rating, rng = scoutRng)
@@ -1116,6 +1123,24 @@ class Stage6MonthCoordinator(
       foreignWatchlist = watchlist,
       scoutNotices = notices,
     )
+  }
+
+  private fun playLeagueRounds(
+    save: SaveGame,
+    monthStart: String,
+    firstRound: Int,
+    rounds: Int,
+    result: LeagueResult? = null,
+  ): SaveGame {
+    val engine = stage7Engine ?: return save
+    val club = engine.getClub(save) ?: return save
+    val clubs = engine.getActiveClubs()
+    var league = AcademyLeagueTable.current(save, club, clubs, AcademyLeagueTable.seasonOf(monthStart))
+    repeat(rounds) { offset ->
+      val rng = Random("${save.activeMonthRun?.seed}:$monthStart:${firstRound + offset}".hashCode().toLong())
+      league = AcademyLeagueTable.playRound(league, clubs, save.player.age, rng, result)
+    }
+    return save.copy(academyLeague = league)
   }
 
   private fun finalizeMonthRun(
@@ -1273,6 +1298,11 @@ class Stage6MonthCoordinator(
         SeasonAwards.closeSeason(endSave, run.startDate.substringBefore('-').toInt(), teamName, isPro)
       endSave = closed
       seasonRecord = record
+    }
+    // Rounds you missed altogether (for example through injury) are still played by the clubs.
+    val missed = LEAGUE_MATCHES_PER_MONTH - run.leagueMatchesAttempted
+    if (!isPro && missed > 0) {
+      endSave = playLeagueRounds(endSave, run.startDate, run.leagueMatchesAttempted + 1, missed)
     }
     endSave = endSave.copy(monthTally = PlayerTally())
 

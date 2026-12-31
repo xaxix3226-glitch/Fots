@@ -1,5 +1,6 @@
 package com.example.data.json
 
+import com.example.domain.model.AcademyLeague
 import com.example.domain.model.PlayerTally
 import com.example.domain.model.SeasonRecord
 import com.example.domain.model.AcademyTier
@@ -2078,6 +2079,7 @@ data class SaveGameDto(
   val seasonTally: PlayerTally = PlayerTally(),
   val careerTally: PlayerTally = PlayerTally(),
   val seasonHistory: List<SeasonRecord> = emptyList(),
+  val academyLeague: AcademyLeague? = null,
 ) {
   fun toDomain(): SaveGame =
     SaveGame(
@@ -2141,6 +2143,7 @@ data class SaveGameDto(
       seasonTally = seasonTally,
       careerTally = careerTally,
       seasonHistory = seasonHistory,
+      academyLeague = academyLeague,
     )
 
   companion object {
@@ -2205,6 +2208,7 @@ data class SaveGameDto(
         seasonTally = domain.seasonTally,
         careerTally = domain.careerTally,
         seasonHistory = domain.seasonHistory,
+        academyLeague = domain.academyLeague,
       )
   }
 }

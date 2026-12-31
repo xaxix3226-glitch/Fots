@@ -62,6 +62,7 @@ data class LeagueFixture(
   val playerStarted: Boolean = false,
 )
 
+@JsonClass(generateAdapter = true)
 data class LeagueTableEntry(
   val clubId: String,
   val clubName: String,

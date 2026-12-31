@@ -1,5 +1,7 @@
 package com.example.ui
 
+import com.example.domain.logic.AcademyLeagueTable
+import com.example.domain.model.AcademyLeague
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -84,6 +86,7 @@ enum class AppRoute {
   SCENARIO,
   MESSAGES,
   TROPHIES,
+  LEAGUE_TABLE,
 }
 
 sealed interface SaveUiStatus {
@@ -1165,6 +1168,22 @@ class MainViewModel(
   fun onOpenTrophies() {
     if (_uiState.value.activeSave == null) return
     _uiState.update { it.copy(currentRoute = AppRoute.TROPHIES, careerError = null) }
+  }
+
+  fun onOpenLeagueTable() {
+    if (_uiState.value.activeSave == null) return
+    _uiState.update { it.copy(currentRoute = AppRoute.LEAGUE_TABLE, careerError = null) }
+  }
+
+  /** The academy table for the current season, on zero points before the first match. */
+  fun leagueTableFor(save: SaveGame): AcademyLeague? {
+    val engine = stage7Engine ?: return null
+    val club = engine.getClub(save) ?: return null
+    val season = AcademyLeagueTable.seasonOf(save.player.gameDate)
+    val stored = save.academyLeague
+    // Keep last season's final table on screen until the new season's first round.
+    if (stored != null && stored.clubId == club.id) return stored
+    return AcademyLeagueTable.current(save, club, engine.getActiveClubs(), season)
   }
 
   fun onContinueProCareerClicked() {
