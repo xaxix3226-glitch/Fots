@@ -23,7 +23,7 @@ import com.example.data.JsonFileSaveRepository
 import com.example.ui.AppRoute
 import com.example.ui.MainViewModel
 import com.example.ui.SaveUiStatus
-import com.example.ui.screens.LeagueTableScreen
+import com.example.ui.screens.LeagueScreen
 import com.example.ui.screens.RelationshipsScreen
 import com.example.ui.screens.AttributesScreen
 import com.example.ui.screens.CareerScreen
@@ -445,9 +445,14 @@ class MainActivity : ComponentActivity() {
             }
           }
           AppRoute.LEAGUE_TABLE -> {
-            val league = uiState.activeSave?.let { viewModel.leagueTableFor(it) }
-            if (league != null) {
-              LeagueTableScreen(league = league, onBack = viewModel::onReturnToCareer)
+            val save = uiState.activeSave
+            if (save != null) {
+              // The league hub: table, fixtures, top players and your own stats, updated after each match.
+              LeagueScreen(
+                season = save.leagueSeason,
+                userClubId = save.clubId,
+                onBack = viewModel::onReturnToCareer,
+              )
             } else {
               StartScreen(
                 saveStatus = uiState.saveStatus,
