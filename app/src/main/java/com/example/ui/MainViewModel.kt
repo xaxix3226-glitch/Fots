@@ -353,6 +353,12 @@ class MainViewModel(
         resumeProRun(save)
       save.proCareer == null && save.activeScenario != null ->
         _uiState.update { it.copy(currentRoute = AppRoute.SCENARIO, careerError = null) }
+      save.proCareer == null && save.activeAcademyWeekRun?.pendingMatch != null ->
+        _uiState.update { it.copy(currentRoute = AppRoute.MATCH, careerError = null) }
+      save.proCareer == null && save.activeAcademyWeekRun?.pendingChallenge != null ->
+        _uiState.update { it.copy(currentRoute = AppRoute.CONTINUE, careerError = null) }
+      save.proCareer == null && save.activeAcademyWeekRun != null ->
+        resumeMonthRun(save)
       save.proCareer == null && save.activeMonthRun?.pendingMatch != null ->
         _uiState.update { it.copy(currentRoute = AppRoute.MATCH, careerError = null) }
       save.proCareer == null && save.activeMonthRun?.pendingChallenge != null ->
@@ -1365,6 +1371,7 @@ class MainViewModel(
     save.activeTournamentMatch
       ?: save.activeTrial?.pendingMatch
       ?: save.proCareer?.activeWeekRun?.pendingMatch
+      ?: save.activeAcademyWeekRun?.pendingMatch
       ?: save.activeMonthRun?.pendingMatch
 
   fun getCurrentMoment(match: ActiveMatchState): MatchMoment? =
@@ -1513,11 +1520,18 @@ class MainViewModel(
       _uiState.update { it.copy(currentRoute = AppRoute.SCENARIO, careerError = null) }
       return
     }
-    if (currentSave.activeTournamentMatch != null || currentSave.activeMonthRun?.pendingMatch != null) {
+    if (
+      currentSave.activeTournamentMatch != null ||
+      currentSave.activeAcademyWeekRun?.pendingMatch != null ||
+      currentSave.activeMonthRun?.pendingMatch != null
+    ) {
       _uiState.update { it.copy(currentRoute = AppRoute.MATCH, careerError = null) }
       return
     }
-    if (currentSave.activeMonthRun?.pendingChallenge != null) {
+    if (
+      currentSave.activeAcademyWeekRun?.pendingChallenge != null ||
+      currentSave.activeMonthRun?.pendingChallenge != null
+    ) {
       _uiState.update { it.copy(currentRoute = AppRoute.CONTINUE, careerError = null) }
       return
     }
@@ -1609,6 +1623,8 @@ class MainViewModel(
     val nextRoute =
       when {
         nextSave.activeScenario != null -> AppRoute.SCENARIO
+        nextSave.activeAcademyWeekRun?.pendingMatch != null -> AppRoute.MATCH
+        nextSave.activeAcademyWeekRun?.pendingChallenge != null -> AppRoute.CONTINUE
         nextSave.activeMonthRun?.pendingMatch != null -> AppRoute.MATCH
         nextSave.activeMonthRun?.pendingChallenge != null -> AppRoute.CONTINUE
         nextSave.showingMonthReport && nextSave.lastMonthReport != null -> AppRoute.MONTH_REPORT
@@ -1779,6 +1795,14 @@ class MainViewModel(
           schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
           savedAtIso = timestamp,
           proCareer = pro.copy(activeWeekRun = weekRun.copy(pendingMatch = updatedMatch)),
+        )
+      }
+      currentSave.activeAcademyWeekRun?.pendingMatch != null -> {
+        val weekRun = currentSave.activeAcademyWeekRun
+        currentSave.copy(
+          schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+          savedAtIso = timestamp,
+          activeAcademyWeekRun = weekRun.copy(pendingMatch = updatedMatch),
         )
       }
       else -> {

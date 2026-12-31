@@ -94,8 +94,14 @@ fun CareerScreen(
   val activeInjuries = player.injuries.filter { it.daysRemaining > 0 }
   val inSchool = !isPro && player.age < SCHOOL_END_AGE
   val canSeeJobs = !isPro && player.age >= JOB_MIN_AGE
-  val hasPendingMonthMatch = save.activeMonthRun?.pendingMatch != null || pro?.activeWeekRun?.pendingMatch != null
-  val hasActiveMonthRun = save.activeMonthRun != null || pro?.activeWeekRun != null
+  val hasPendingMonthMatch =
+    save.activeMonthRun?.pendingMatch != null ||
+      save.activeAcademyWeekRun?.pendingMatch != null ||
+      pro?.activeWeekRun?.pendingMatch != null
+  val hasActiveMonthRun =
+    save.activeMonthRun != null ||
+      save.activeAcademyWeekRun != null ||
+      pro?.activeWeekRun != null
   val hasActiveTournamentMatch = save.activeTournamentMatch != null
   val hasActiveTournament = !isPro && save.activeTournament != null && !save.activeTournament.finished
   val monthNum = com.example.domain.logic.Stage7Engine.parseMonth(player.gameDate)
@@ -109,6 +115,7 @@ fun CareerScreen(
       isPro && hasActiveMonthRun -> stringResource(id = R.string.action_resume_week)
       isPro && isProOffSeason -> stringResource(id = R.string.action_play_offseason)
       isPro -> stringResource(id = R.string.action_play_week)
+      save.activeAcademyWeekRun != null -> stringResource(id = R.string.action_resume_week)
       hasActiveMonthRun -> stringResource(id = R.string.action_resume_month)
       else -> stringResource(id = R.string.action_play_month)
     }
