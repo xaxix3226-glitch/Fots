@@ -1,0 +1,15 @@
+name: Temporary check
+on:
+  push:
+    branches: [check-random-moments]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew testDebugUnitTest --no-configuration-cache
+      - if: failure()
+        run: cat app/build/test-results/testDebugUnitTest/*.xml | grep -A8 '<failure' | head -80
