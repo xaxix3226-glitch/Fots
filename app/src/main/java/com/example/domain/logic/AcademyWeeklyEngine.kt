@@ -365,7 +365,7 @@ object AcademyWeeklyEngine {
         val nextHappiness = (playerAfterMonthStart.happiness - happinessDecay).coerceIn(0, 100)
         playerAfterMonthStart =
           playerAfterMonthStart.copy(
-            school = SchoolRules.next(player.school, nextSchool),
+            school = SchoolRules.next(playerAfterMonthStart.school, nextSchool),
             happiness = nextHappiness,
           )
         baseAccumulator.copy(monthStartApplied = true)

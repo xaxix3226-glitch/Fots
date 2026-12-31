@@ -198,9 +198,9 @@ class Stage8Engine(
         }
         ScenarioEffectType.SCHOOL -> {
           val delta = effect.amount.roundToInt()
-          val updated = (player.school + delta).coerceIn(0, 100)
+          val updated = SchoolRules.next(player.school, (player.school + delta).coerceIn(0, 100))
           val actual = updated - player.school
-          player = player.copy(school = SchoolRules.next(player.school, updated))
+          player = player.copy(school = updated)
           if (actual != 0) summaryParts.add("School ${signed(actual)}")
         }
         ScenarioEffectType.REPUTATION -> {
