@@ -329,14 +329,22 @@ class MatchEngine(
         val bigPool = moments.filter { it.group == state.positionGroup && it.size == MomentSize.B && it.id !in usedIds }.toMutableList()
         smallPool.shuffle(workRng)
         bigPool.shuffle(workRng)
-        val bigChance = if (state.isFinal) 0.30 else 0.15
+        val bigChance =
+          if (randomMoments && state.positionGroup == MomentGroup.ATT) FORWARD_BIG_CHANCE else if (state.isFinal) 0.30 else 0.15
         val added = mutableListOf<ScheduledMatchMoment>()
         repeat(extraCount) {
           val wantBig = workRng.nextDouble() < bigChance
           val chosen =
             when {
               randomMoments ->
-                getMomentById(MomentGenerator.opening(state.positionGroup, wantBig, workRng))!! to wantBig
+                getMomentById(
+                  MomentGenerator.opening(
+                    state.positionGroup,
+                    wantBig,
+                    workRng,
+                    (updatedSchedule.map { it.momentId } + added.map { it.momentId }).mapNotNullTo(mutableSetOf()) { MomentGenerator.sceneOf(it) },
+                  )
+                )!! to wantBig
               wantBig && bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
               smallPool.isNotEmpty() -> smallPool.removeAt(smallPool.lastIndex) to false
               bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
@@ -856,14 +864,18 @@ class MatchEngine(
     val bigPool = moments.filter { it.group == group && it.size == MomentSize.B }.toMutableList()
     smallPool.shuffle(rng)
     bigPool.shuffle(rng)
-    val bigChance = if (isFinal) 0.30 else 0.15
+    val bigChance =
+      if (randomMoments && group == MomentGroup.ATT) FORWARD_BIG_CHANCE else if (isFinal) 0.30 else 0.15
 
     val picked = mutableListOf<Pair<MatchMoment, Boolean>>()
     repeat(targetCount) {
       val wantBig = rng.nextDouble() < bigChance
       val chosen =
         when {
-          randomMoments -> getMomentById(MomentGenerator.opening(group, wantBig, rng))!! to wantBig
+          randomMoments -> {
+            val used = picked.mapNotNullTo(mutableSetOf()) { MomentGenerator.sceneOf(it.first.id) }
+            getMomentById(MomentGenerator.opening(group, wantBig, rng, used))!! to wantBig
+          }
           wantBig && bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
           smallPool.isNotEmpty() -> smallPool.removeAt(smallPool.lastIndex) to false
           bigPool.isNotEmpty() -> bigPool.removeAt(bigPool.lastIndex) to true
@@ -921,6 +933,7 @@ class MatchEngine(
     const val EFFECT_BIG_GAME: String = "better_in_finals"
     const val CHAIN_CHANCE: Double = 0.30
     const val MIN_STARTER_MOMENTS: Int = 3
+    const val FORWARD_BIG_CHANCE: Double = 0.35
     const val POTM_RATING_THRESHOLD: Double = 8.0
 
     val REGIONAL_OPPONENTS: List<String> = listOf(

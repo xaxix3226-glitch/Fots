@@ -38,44 +38,113 @@ object MomentGenerator {
 
   private data class Option(val label: String, val attribute: AttributeKey, val risk: com.example.domain.model.ChoiceRisk, val kind: Kind)
 
-  private data class Spec(val group: MomentGroup, val phase: Phase, val step: Int, val link: Link, val salt: Long)
+  private data class Spec(val group: MomentGroup, val phase: Phase, val step: Int, val link: Link, val salt: Long, val scene: String?)
+
+  /** A forward's situation with its own choices. [flows] marks ones that can happen mid-move. */
+  private data class Scene(val key: String, val phase: Phase, val flows: Boolean, val text: String, val options: List<Option>)
+
+  private fun pass(label: String, attribute: AttributeKey, risk: com.example.domain.model.ChoiceRisk) = Option(label, attribute, risk, Kind.PASS)
+
+  private fun carry(label: String, attribute: AttributeKey, risk: com.example.domain.model.ChoiceRisk) = Option(label, attribute, risk, Kind.CARRY)
+
+  private fun shot(label: String, attribute: AttributeKey, risk: com.example.domain.model.ChoiceRisk) = Option(label, attribute, risk, Kind.SHOOT)
+
+  private val forwardScenes: List<Scene> =
+    listOf(
+      // Finishing
+      Scene("backpost", Phase.CHANCE, true, "A cross is floating to the back post!",
+        listOf(shot("Header", HEADING, M), shot("Volley", SHOOTING, H), pass("Cushion it back", FIRST_TOUCH, L))),
+      Scene("nearpost", Phase.CHANCE, true, "A low cross fizzes to the near post!",
+        listOf(shot("Flick it goalwards", FLAIR, H), shot("Dive in", ANTICIPATION, M), pass("Leave it for him", DECISIONS, M))),
+      Scene("rebound", Phase.CHANCE, true, "The keeper spills a shot six yards out!",
+        listOf(shot("Stab it in", ANTICIPATION, L), shot("Lift it over him", COMPOSURE, M), pass("Lay it back", VISION, M))),
+      Scene("oneonone", Phase.CHANCE, true, "You're one-on-one with the keeper!",
+        listOf(shot("Slot it", COMPOSURE, M), shot("Chip him", FLAIR, H), carry("Go round him", DRIBBLING, H))),
+      Scene("edge", Phase.CHANCE, true, "It sits up for you at the edge of the box!",
+        listOf(shot("Curl it", FLAIR, H), shot("Drive it low", SHOOTING, M), pass("One-two", TEAMWORK, L))),
+      Scene("angle", Phase.CHANCE, true, "You're in on a tight angle!",
+        listOf(shot("Beat him near post", SHOOTING, H), shot("Across goal", COMPOSURE, M), pass("Cut it back", PASSING, L))),
+      Scene("loose", Phase.CHANCE, true, "A loose ball drops in a crowded box!",
+        listOf(shot("Hit it first time", SHOOTING, H), shot("Take a touch and shoot", FIRST_TOUCH, M), shot("Hook it in", AGILITY, M))),
+      Scene("offline", Phase.CHANCE, false, "Their keeper is way off his line!",
+        listOf(shot("Lob him", FLAIR, H), carry("Run at him", DRIBBLING, M), pass("Square it", VISION, L))),
+      Scene("penalty", Phase.CHANCE, false, "Penalty! You grab the ball.",
+        listOf(shot("Low corner", PENALTIES, L), shot("Top corner", PENALTIES, H), shot("Down the middle", COMPOSURE, M))),
+      Scene("freekick", Phase.CHANCE, false, "Free kick just outside the box.",
+        listOf(shot("Over the wall", FREE_KICKS, M), shot("Keeper's side", FREE_KICKS, H), pass("Cross it in", CROSSING, L))),
+      Scene("corner", Phase.CHANCE, false, "A corner to your side.",
+        listOf(shot("Attack the near post", ANTICIPATION, M), shot("Peel to the back", JUMPING, H), pass("Block for a teammate", STRENGTH, L))),
+      // Build-up
+      Scene("backtogoal", Phase.BUILD, true, "Back to goal, the centre-half tight on you.",
+        listOf(carry("Turn him", STRENGTH, H), pass("Lay it off", FIRST_TOUCH, L), carry("Shield it", BALANCE, M))),
+      Scene("longball", Phase.BUILD, false, "A long ball is dropping towards you.",
+        listOf(pass("Flick it on", HEADING, M), carry("Chest it down", FIRST_TOUCH, M), carry("Spin in behind", PACE, H))),
+      Scene("dropdeep", Phase.BUILD, true, "You drop deep and take it in space.",
+        listOf(pass("Spray it wide", PASSING, M), pass("Give and go", TEAMWORK, L), carry("Carry it forward", DRIBBLING, H))),
+      Scene("channel", Phase.BUILD, true, "You chase it into the channel.",
+        listOf(carry("Cut inside", AGILITY, M), pass("Cross it", CROSSING, H), carry("Hold it up", STRENGTH, L))),
+      Scene("counter", Phase.BUILD, false, "Counter-attack! You lead the break.",
+        listOf(carry("Drive forward", ACCELERATION, M), pass("Slip a runner in", VISION, H), pass("Find the winger", PASSING, L))),
+      Scene("lastman", Phase.BUILD, true, "Only the last defender is in your way.",
+        listOf(carry("Knock it past him", PACE, M), carry("Step-over", DRIBBLING, H), pass("Wait for support", DECISIONS, L))),
+      Scene("keepertouch", Phase.BUILD, false, "Their keeper takes a heavy touch.",
+        listOf(carry("Charge him down", ACCELERATION, H), carry("Block the pass", POSITIONING, L), carry("Force him wide", WORK_RATE, M))),
+      Scene("backpass", Phase.BUILD, false, "A defender's back-pass is short.",
+        listOf(carry("Sprint for it", PACE, H), carry("Cut off the keeper", ANTICIPATION, M), carry("Press the defender", WORK_RATE, L))),
+      Scene("throughball", Phase.BUILD, false, "Your midfielder shapes to play you through.",
+        listOf(carry("Run early", ACCELERATION, H), carry("Hold your run", POSITIONING, L), carry("Come short", FIRST_TOUCH, M))),
+    )
+
+  private fun pickScene(phase: Phase, rng: Random, midMove: Boolean, used: Set<String>): String {
+    val pool = forwardScenes.filter { it.phase == phase && (!midMove || it.flows) }
+    val fresh = pool.filter { it.key !in used }.ifEmpty { pool }
+    return fresh[rng.nextInt(fresh.size)].key
+  }
+
+  private fun optionsFor(spec: Spec): List<Option> =
+    forwardScenes.firstOrNull { it.key == spec.scene }?.options ?: options(spec.group, spec.phase)
 
   data class Next(val id: String, val isBig: Boolean)
 
   const val MAX_STEPS: Int = 4
   private const val PREFIX = "gen|"
 
-  private fun id(group: MomentGroup, phase: Phase, step: Int, link: Link, salt: Long) =
-    "$PREFIX${group.name}|${phase.name}|$step|${link.name}|$salt"
+  private fun id(group: MomentGroup, phase: Phase, step: Int, link: Link, salt: Long, scene: String? = null) =
+    "$PREFIX${group.name}|${phase.name}|$step|${link.name}|$salt" + (scene?.let { "|$it" } ?: "")
 
   private fun parse(id: String): Spec? {
     if (!id.startsWith(PREFIX)) return null
     val parts = id.split('|')
-    if (parts.size != 6) return null
+    if (parts.size !in 6..7) return null
     return Spec(
       group = MomentGroup.entries.firstOrNull { it.name == parts[1] } ?: return null,
       phase = Phase.entries.firstOrNull { it.name == parts[2] } ?: return null,
       step = parts[3].toIntOrNull() ?: return null,
       link = Link.entries.firstOrNull { it.name == parts[4] } ?: return null,
       salt = parts[5].toLongOrNull() ?: return null,
+      scene = parts.getOrNull(6),
     )
   }
 
   /** Id for the first moment of a new passage of play. */
-  fun opening(group: MomentGroup, isBig: Boolean, rng: Random): String {
+  fun opening(group: MomentGroup, isBig: Boolean, rng: Random, used: Set<String> = emptySet()): String {
     val phase =
       if (group.isDefensive) {
         if (isBig) Phase.DANGER else Phase.DEFEND
       } else {
         if (isBig) Phase.CHANCE else Phase.BUILD
       }
-    return id(group, phase, 0, Link.START, rng.nextLong())
+    val scene = if (group == MomentGroup.ATT) pickScene(phase, rng, midMove = false, used) else null
+    return id(group, phase, 0, Link.START, rng.nextLong(), scene)
   }
+
+  /** The situation a moment was built on, so a match can avoid showing it twice. */
+  fun sceneOf(momentId: String): String? = parse(momentId)?.scene
 
   fun moment(momentId: String): MatchMoment? {
     val spec = parse(momentId) ?: return null
     val rng = Random(spec.salt)
-    val options = options(spec.group, spec.phase).shuffled(rng)
+    val options = optionsFor(spec).shuffled(rng)
     // Always offer at least two different kinds of action where the phase has them.
     val first = options.first()
     val second = options.firstOrNull { it.kind != first.kind } ?: options[1]
@@ -87,7 +156,7 @@ object MomentGenerator {
       id = momentId,
       group = spec.group,
       size = if (spec.phase.isBig) MomentSize.B else MomentSize.S,
-      situation = "${linkText(spec.link, rng)}${situation(spec.group, spec.phase, rng)}".trim(),
+      situation = "${linkText(spec.link, rng)}${forwardScenes.firstOrNull { it.key == spec.scene }?.text ?: situation(spec.group, spec.phase, rng)}".trim(),
       choices = picked.map { MomentChoice(it.label, it.attribute, it.risk) },
       successText = success,
       failureText = failure,
@@ -103,7 +172,7 @@ object MomentGenerator {
       when (spec.phase) {
         Phase.BUILD, Phase.COUNTER -> {
           if (succeeded) {
-            val passed = options(spec.group, spec.phase).any { it.label == choiceLabel && it.kind == Kind.PASS }
+            val passed = optionsFor(spec).any { it.label == choiceLabel && it.kind == Kind.PASS }
             val link = if (passed) Link.PASSED else Link.CARRIED
             when {
               spec.phase == Phase.COUNTER -> if (roll < 0.40) Phase.COUNTER to link else return null
@@ -125,13 +194,19 @@ object MomentGenerator {
           }
         Phase.CHANCE, Phase.DANGER -> return null
       }
-    return Next(id(spec.group, phase, spec.step + 1, link, rng.nextLong()), phase.isBig)
+    val scene =
+      if (spec.group == MomentGroup.ATT && (phase == Phase.BUILD || phase == Phase.CHANCE)) {
+        pickScene(phase, rng, midMove = true, setOfNotNull(spec.scene))
+      } else {
+        null
+      }
+    return Next(id(spec.group, phase, spec.step + 1, link, rng.nextLong(), scene), phase.isBig)
   }
 
   fun isAssist(momentId: String, choiceLabel: String): Boolean {
     val spec = parse(momentId) ?: return false
     return spec.phase == Phase.CHANCE &&
-      options(spec.group, spec.phase).any { it.label == choiceLabel && it.kind == Kind.PASS }
+      optionsFor(spec).any { it.label == choiceLabel && it.kind == Kind.PASS }
   }
 
   /** True when winning this moment stops the opponents (a tackle, or a save for a keeper). */
