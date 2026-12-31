@@ -24,6 +24,7 @@ import com.example.ui.AppRoute
 import com.example.ui.MainViewModel
 import com.example.ui.SaveUiStatus
 import com.example.ui.screens.LeagueTableScreen
+import com.example.ui.screens.RelationshipsScreen
 import com.example.ui.screens.AttributesScreen
 import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.ClubWheelScreen
@@ -195,6 +196,7 @@ class MainActivity : ComponentActivity() {
                 onMessagesClicked = viewModel::onOpenMessages,
                 onTrophiesClicked = viewModel::onOpenTrophies,
                 onLeagueTableClicked = viewModel::onOpenLeagueTable,
+                onRelationshipsClicked = viewModel::onOpenRelationships,
                 onViewSummaryClicked = viewModel::onOpenContractSummary,
                 onPlayMonthClicked = viewModel::onPlayMonthClicked,
                 onBack = viewModel::onNavigateBack,
@@ -446,6 +448,24 @@ class MainActivity : ComponentActivity() {
             val league = uiState.activeSave?.let { viewModel.leagueTableFor(it) }
             if (league != null) {
               LeagueTableScreen(league = league, onBack = viewModel::onReturnToCareer)
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.RELATIONSHIPS -> {
+            val save = uiState.activeSave
+            val squad = save?.let { viewModel.squadFor(it) }
+            if (save != null && squad != null) {
+              RelationshipsScreen(
+                squad = squad,
+                coachTrust = save.coachTrust,
+                harmony = save.teammateHarmony,
+                onBack = viewModel::onReturnToCareer,
+              )
             } else {
               StartScreen(
                 saveStatus = uiState.saveStatus,

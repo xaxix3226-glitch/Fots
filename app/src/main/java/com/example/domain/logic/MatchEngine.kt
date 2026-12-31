@@ -514,12 +514,7 @@ class MatchEngine(
     newLogs.add(MatchLogEntry(scheduled.minute, "${moment.situation} — ${choice.label}: $outcomeText", tone = if (succeeded) 1 else -1))
 
     // Rating deltas
-    var ratingDelta =
-      if (scheduled.isBig) {
-        if (succeeded) 1.0 else -1.0
-      } else {
-        if (succeeded) 0.3 else -0.3
-      }
+    var ratingDelta = momentRatingDelta(scheduled.isBig, succeeded, successPct)
     if (succeeded && choice.risk == ChoiceRisk.H) {
       ratingDelta += 0.2
     }
@@ -535,6 +530,24 @@ class MatchEngine(
         isChained = scheduled.isChained,
         ratingDelta = roundedDelta,
       )
+
+    // Match stats: shots and passes, with expected goals and assists from the odds of each attempt.
+    var shots = workingState.shots
+    var passesAttempted = workingState.passesAttempted
+    var passesCompleted = workingState.passesCompleted
+    var xg = workingState.expectedGoals
+    var xa = workingState.expectedAssists
+    if (moment.id !in momentById) {
+      val isBigAttack = scheduled.isBig && !workingState.positionGroup.isDefensive
+      if (MomentGenerator.isPass(moment.id, choice.label)) {
+        passesAttempted += 1
+        if (succeeded) passesCompleted += 1
+        if (isBigAttack) xa += successPct / 100.0
+      } else if (MomentGenerator.isShot(moment.id, choice.label)) {
+        shots += 1
+        if (isBigAttack) xg += successPct / 100.0
+      }
+    }
 
     var goalsScored = workingState.goalsScored
     var assists = workingState.assists
@@ -642,6 +655,11 @@ class MatchEngine(
         assists = assists,
         tacklesWon = tacklesWon,
         savesMade = savesMade,
+        shots = shots,
+        passesAttempted = passesAttempted,
+        passesCompleted = passesCompleted,
+        expectedGoals = xg,
+        expectedAssists = xa,
         momentRatingDeltas = workingState.momentRatingDeltas + ratingEntry,
         scheduledBgGoals = updatedBg,
       )
@@ -934,6 +952,19 @@ class MatchEngine(
     const val EFFECT_BIG_GAME: String = "better_in_finals"
     const val CHAIN_CHANCE: Double = 0.30
     const val MIN_STARTER_MOMENTS: Int = 3
+
+    /**
+     * Rating change for one decision. An easy success is worth little and failing it costs more;
+     * pulling off something hard is worth more, so safe choices can't be farmed.
+     */
+    fun momentRatingDelta(isBig: Boolean, succeeded: Boolean, successPercent: Int): Double {
+      val base = if (isBig) 1.0 else 0.3
+      return if (succeeded) {
+        base * ((100 - successPercent) / 50.0).coerceIn(0.3, 1.4)
+      } else {
+        -base * (successPercent / 70.0).coerceIn(0.6, 1.3)
+      }
+    }
     const val TIRED_PENALTY: Int = 10
     const val FORWARD_BIG_CHANCE: Double = 0.35
     const val POTM_RATING_THRESHOLD: Double = 8.0

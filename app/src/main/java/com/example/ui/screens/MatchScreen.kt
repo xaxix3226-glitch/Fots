@@ -985,6 +985,16 @@ private fun FullTimeContent(
           }
 
           Text(
+            text =
+              "Shots ${match.shots} · xG ${String.format(java.util.Locale.US, "%.2f", match.expectedGoals)}" +
+                " · xA ${String.format(java.util.Locale.US, "%.2f", match.expectedAssists)}" +
+                " · Passes ${match.passesCompleted}/${match.passesAttempted}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.testTag("match_stat_advanced"),
+          )
+
+          Text(
             text = stringResource(id = R.string.label_match_gain_note),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

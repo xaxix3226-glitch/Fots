@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,11 +50,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.logic.KeyAttributes
 import com.example.domain.logic.MonthSimulator
 import com.example.domain.model.AttributeGroup
 import com.example.domain.model.AttributeKey
@@ -173,11 +176,11 @@ fun AttributesScreen(
   }
 }
 
-private fun prettyId(id: String): String =
+internal fun prettyId(id: String): String =
   id.split('_', '-').joinToString(" ") { part -> part.replaceFirstChar { it.uppercase(Locale.US) } }
 
 @Composable
-private fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
+internal fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
   Surface(
     shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.surface,
@@ -268,6 +271,14 @@ private fun Overview(player: Player) {
   PositionPitch(player.position)
   val visible = remember(player.position) { MonthSimulator.eligibleGroupsFor(player.position.isGoalkeeper) }
   var collapsed by remember { mutableStateOf(emptySet<String>()) }
+  var highlightKeys by rememberSaveable { mutableStateOf(false) }
+  val keyAttributes = KeyAttributes.forPosition(player.position)
+  OutlinedButton(
+    onClick = { highlightKeys = !highlightKeys },
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("profile_highlight_button"),
+  ) {
+    Text(if (highlightKeys) "Hide key attributes" else "Highlight key attributes for ${player.position.name}")
+  }
   SECTIONS.forEach { section ->
     val keys = AttributeKey.entries.filter { it.group in section.groups && it.group in visible && player.attributes.valueOf(it) != null }
     if (keys.isEmpty()) return@forEach
@@ -300,7 +311,12 @@ private fun Overview(player: Player) {
       if (open) {
         keys.forEach { key ->
           val value = player.attributes.valueOf(key)?.value ?: 1
-          StatLine(key.displayName, value.toString(), highlight = value >= 13)
+          StatLine(
+            key.displayName,
+            value.toString(),
+            valueColor = attributeColor(value),
+            marked = highlightKeys && key in keyAttributes,
+          )
         }
       }
     }
@@ -308,17 +324,24 @@ private fun Overview(player: Player) {
 }
 
 @Composable
-private fun StatLine(label: String, value: String, highlight: Boolean = false) {
+internal fun StatLine(label: String, value: String, valueColor: Color? = null, marked: Boolean = false) {
+  val background = if (marked) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
   Row(
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().background(background).padding(horizontal = if (marked) 6.dp else 0.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    Text(
+      text = if (marked) "★ $label" else label,
+      style = MaterialTheme.typography.bodyLarge,
+      color = if (marked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+    )
     Text(
       text = value,
       style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-      color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+      color =
+        valueColor
+          ?: if (marked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
     )
   }
 }
@@ -328,6 +351,10 @@ private fun TallyLines(tally: PlayerTally) {
   StatLine("Appearances", tally.appearances.toString())
   StatLine("Goals / Assists", "${tally.goals} / ${tally.assists}")
   StatLine("Tackles / Saves", "${tally.tackles} / ${tally.saves}")
+  StatLine("Expected goals (xG)", String.format(Locale.US, "%.1f", tally.expectedGoals))
+  StatLine("Expected assists (xA)", String.format(Locale.US, "%.1f", tally.expectedAssists))
+  StatLine("Shots", tally.shots.toString())
+  StatLine("Passes completed", "${tally.passesCompleted} / ${tally.passesAttempted}")
   if (tally.appearances > 0) {
     StatLine("Average rating", String.format(Locale.US, "%.1f", tally.averageRating))
   }
@@ -352,10 +379,22 @@ private fun Career(save: SaveGame?) {
     CardTitle("This season")
     TallyLines(save.seasonTally)
   }
+  if (save.seasonHistory.isNotEmpty()) {
+    ProfileCard {
+      CardTitle("Career history")
+      save.seasonHistory.forEach { season ->
+        StatLine(
+          "${season.label} · ${season.team}",
+          "${season.tally.appearances} apps · ${season.tally.goals}G ${season.tally.assists}A",
+        )
+      }
+    }
+  }
   save.seasonHistory.forEach { season ->
     ProfileCard {
-      CardTitle("${season.label} · ${season.team}")
+      CardTitle("${season.label} · ${season.team} · Age ${season.age}")
       TallyLines(season.tally)
+      season.awards.forEach { Text("Award: $it", style = MaterialTheme.typography.bodyMedium, color = DeltaPositive) }
     }
   }
 }
@@ -384,3 +423,12 @@ private fun Honours(save: SaveGame?) {
     }
   }
 }
+
+/** Red up to 7, plain from 8 to 15, then green that deepens from 16 to 20. */
+@Composable
+internal fun attributeColor(value: Int): Color =
+  when {
+    value <= 7 -> Color(0xFFF87171)
+    value < 16 -> MaterialTheme.colorScheme.onSurface
+    else -> lerp(Color(0xFFBBF7D0), Color(0xFF22C55E), ((value - 16) / 4f).coerceIn(0f, 1f))
+  }

@@ -11,6 +11,11 @@ data class PlayerTally(
   val tackles: Int = 0,
   val saves: Int = 0,
   val ratingSum: Double = 0.0,
+  val shots: Int = 0,
+  val passesAttempted: Int = 0,
+  val passesCompleted: Int = 0,
+  val expectedGoals: Double = 0.0,
+  val expectedAssists: Double = 0.0,
 ) {
   val averageRating: Double
     get() = if (appearances == 0) 0.0 else ratingSum / appearances
@@ -23,6 +28,11 @@ data class PlayerTally(
       tackles = tackles + match.tacklesWon,
       saves = saves + match.savesMade,
       ratingSum = ratingSum + match.rating,
+      shots = shots + match.shots,
+      passesAttempted = passesAttempted + match.passesAttempted,
+      passesCompleted = passesCompleted + match.passesCompleted,
+      expectedGoals = expectedGoals + match.expectedGoals,
+      expectedAssists = expectedAssists + match.expectedAssists,
     )
 }
 

@@ -2,6 +2,8 @@ package com.example.ui
 
 import com.example.domain.logic.AcademyLeagueTable
 import com.example.domain.model.AcademyLeague
+import com.example.domain.logic.Squad
+import com.example.domain.logic.SquadBuilder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -87,6 +89,7 @@ enum class AppRoute {
   MESSAGES,
   TROPHIES,
   LEAGUE_TABLE,
+  RELATIONSHIPS,
 }
 
 sealed interface SaveUiStatus {
@@ -1184,6 +1187,17 @@ class MainViewModel(
     // Keep last season's final table on screen until the new season's first round.
     if (stored != null && stored.clubId == club.id) return stored
     return AcademyLeagueTable.current(save, club, engine.getActiveClubs(), season)
+  }
+
+  fun onOpenRelationships() {
+    if (_uiState.value.activeSave == null) return
+    _uiState.update { it.copy(currentRoute = AppRoute.RELATIONSHIPS, careerError = null) }
+  }
+
+  fun squadFor(save: SaveGame): Squad? {
+    val club = stage7Engine?.getClub(save) ?: return null
+    val league = leagueTableFor(save) ?: return null
+    return SquadBuilder.build(save, club, league)
   }
 
   fun onContinueProCareerClicked() {

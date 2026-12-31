@@ -81,6 +81,7 @@ fun CareerScreen(
   onMessagesClicked: () -> Unit = {},
   onTrophiesClicked: () -> Unit = {},
   onLeagueTableClicked: () -> Unit = {},
+  onRelationshipsClicked: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
@@ -220,6 +221,15 @@ fun CareerScreen(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("career_league_button"),
               ) {
                 Text(text = "League table", style = MaterialTheme.typography.labelLarge)
+              }
+              OutlinedButton(
+                onClick = onRelationshipsClicked,
+                enabled = !isBusy,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, NavyOutline),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("career_relationships_button"),
+              ) {
+                Text(text = "Relationships", style = MaterialTheme.typography.labelLarge)
               }
             }
 

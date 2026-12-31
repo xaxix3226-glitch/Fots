@@ -209,6 +209,15 @@ object MomentGenerator {
       optionsFor(spec).any { it.label == choiceLabel && it.kind == Kind.PASS }
   }
 
+  fun isPass(momentId: String, choiceLabel: String): Boolean = kindOf(momentId, choiceLabel) == Kind.PASS
+
+  fun isShot(momentId: String, choiceLabel: String): Boolean = kindOf(momentId, choiceLabel) == Kind.SHOOT
+
+  private fun kindOf(momentId: String, choiceLabel: String): Kind? {
+    val spec = parse(momentId) ?: return null
+    return optionsFor(spec).firstOrNull { it.label == choiceLabel }?.kind
+  }
+
   /** True when winning this moment stops the opponents (a tackle, or a save for a keeper). */
   fun isStop(momentId: String): Boolean {
     val phase = parse(momentId)?.phase ?: return false
