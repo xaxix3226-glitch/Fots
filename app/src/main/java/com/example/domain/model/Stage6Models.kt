@@ -229,6 +229,8 @@ data class MomentRatingEntry(
 data class MatchLogEntry(
   val minute: Int,
   val text: String,
+  /** 1 when your decision went well, -1 when it went badly, 0 for everything else. */
+  val tone: Int = 0,
 )
 
 data class ActiveMatchState(

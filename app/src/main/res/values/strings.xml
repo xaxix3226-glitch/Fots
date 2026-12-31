@@ -254,6 +254,9 @@
     <string name="label_ht_play_safe_sub">Low-risk choices +5%, high-risk -5%</string>
     <string name="label_ht_work_harder">Work harder</string>
     <string name="label_ht_work_harder_sub">More second-half moments, 5 extra energy</string>
+    <string name="label_match_follow_up">Follow-up</string>
+    <string name="label_match_last_good">✓ %1$s came off</string>
+    <string name="label_match_last_bad">✗ %1$s failed</string>
     <string name="label_match_chained_moment">Follow-up · Big moment</string>
     <string name="label_match_potm">Player of the match</string>
     <string name="label_match_stat_goals">Goals</string>

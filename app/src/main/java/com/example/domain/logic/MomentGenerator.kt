@@ -158,14 +158,18 @@ object MomentGenerator {
     }
 
   private fun situation(group: MomentGroup, phase: Phase, rng: Random): String {
-    val pressure = rng.pick("A marker is tight.", "Two of them close in.", "You have a yard of space.", "A defender rushes you.")
+    val pressure = rng.pick(
+        "A marker is tight.", "Two of them close in.", "You have a yard of space.", "A defender rushes you.",
+        "He's backing off.", "A runner goes beyond you.", "Your teammate calls for it.", "You feel him behind you.",
+        "The pass lane is open.", "They're out of shape.",
+      )
     return when (phase) {
       Phase.BUILD -> {
         val where =
           when (group) {
-            MomentGroup.ATT -> rng.pick("Back to goal near their box.", "You drop off the front line.", "You peel off the centre-half.")
-            MomentGroup.WIDE -> rng.pick("On the ball by the touchline.", "Wide in their half.", "Cutting in off the wing.")
-            else -> rng.pick("On the ball in midfield.", "In the centre circle.", "Between their lines.")
+            MomentGroup.ATT -> rng.pick("Back to goal near their box.", "You drop off the front line.", "You peel off the centre-half.", "You chase it into the channel.", "A long ball drops to you.", "You pull wide of the box.", "You are on the last shoulder.")
+            MomentGroup.WIDE -> rng.pick("On the ball by the touchline.", "Wide in their half.", "Cutting in off the wing.", "You collect a switch of play.", "Near the corner flag.", "Your full-back overlaps.", "You drift inside.")
+            else -> rng.pick("On the ball in midfield.", "In the centre circle.", "Between their lines.", "You pick up a loose ball.", "You receive from your defence.", "Just outside their third.", "You turn in space near halfway.")
           }
         "$where $pressure"
       }

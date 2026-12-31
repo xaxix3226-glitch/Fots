@@ -98,7 +98,8 @@ class MatchEngine(
             form = form,
             energyBand = energyBand,
           )
-        drawPoisson(expectedMoments, rng)
+        val drawn = drawPoisson(expectedMoments, rng)
+        if (randomMoments) drawn.coerceAtLeast(MIN_STARTER_MOMENTS) else drawn
       }
     val schedule = buildMomentSchedule(group = group, targetCount = drawnCount, isFinal = isFinal, rng = rng)
 
@@ -501,7 +502,7 @@ class MatchEngine(
     }
 
     val outcomeText = if (succeeded) moment.successText else moment.failureText
-    newLogs.add(MatchLogEntry(scheduled.minute, "${moment.situation} — ${choice.label}: $outcomeText"))
+    newLogs.add(MatchLogEntry(scheduled.minute, "${moment.situation} — ${choice.label}: $outcomeText", tone = if (succeeded) 1 else -1))
 
     // Rating deltas
     var ratingDelta =
@@ -535,7 +536,7 @@ class MatchEngine(
     if (scheduled.isBig) {
       if (succeeded && !workingState.positionGroup.isDefensive) {
         teamGoals += 1
-        newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalFor))
+        newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalFor, tone = 1))
         val isGenerated = moment.id !in momentById
         val isAssist =
           if (isGenerated) MomentGenerator.isAssist(moment.id, choice.label)
@@ -547,7 +548,7 @@ class MatchEngine(
         }
       } else if (!succeeded && workingState.positionGroup.isDefensive) {
         oppGoals += 1
-        newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalAgainst))
+        newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalAgainst, tone = -1))
       }
     }
 
@@ -919,6 +920,7 @@ class MatchEngine(
   companion object {
     const val EFFECT_BIG_GAME: String = "better_in_finals"
     const val CHAIN_CHANCE: Double = 0.30
+    const val MIN_STARTER_MOMENTS: Int = 3
     const val POTM_RATING_THRESHOLD: Double = 8.0
 
     val REGIONAL_OPPONENTS: List<String> = listOf(

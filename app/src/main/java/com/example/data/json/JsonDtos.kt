@@ -1006,12 +1006,13 @@ data class MomentRatingEntryDto(
 data class MatchLogEntryDto(
   val minute: Int,
   val text: String,
+  val tone: Int = 0,
 ) {
-  fun toDomain(): MatchLogEntry = MatchLogEntry(minute = minute, text = text)
+  fun toDomain(): MatchLogEntry = MatchLogEntry(minute = minute, text = text, tone = tone)
 
   companion object {
     fun fromDomain(domain: MatchLogEntry): MatchLogEntryDto =
-      MatchLogEntryDto(minute = domain.minute, text = domain.text)
+      MatchLogEntryDto(minute = domain.minute, text = domain.text, tone = domain.tone)
   }
 }
 

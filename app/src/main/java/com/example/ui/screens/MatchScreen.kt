@@ -81,6 +81,7 @@ fun MatchScreen(
   currentMoment: MatchMoment?,
   contextLine: String?,
   choicePercents: List<Int>,
+  choiceStats: List<Int>,
   feedSpeed: Int,
   timerEnabled: Boolean,
   isBusy: Boolean,
@@ -353,6 +354,8 @@ fun MatchScreen(
                 currentMoment = currentMoment,
                 contextLine = contextLine,
                 choicePercents = choicePercents,
+                choiceStats = choiceStats,
+                lastResult = match.momentRatingDeltas.lastOrNull(),
                 isBigActive = isBigActive,
                 timerEnabled = timerEnabled,
                 secondsLeft = secondsLeft,
@@ -391,7 +394,7 @@ fun MatchScreen(
                     Text(
                       text = entry.text,
                       style = MaterialTheme.typography.bodyMedium,
-                      color = MaterialTheme.colorScheme.onSurface,
+                      color = logColor(entry.tone),
                     )
                   }
                 }
@@ -746,6 +749,8 @@ private fun MomentDecisionCard(
   currentMoment: MatchMoment,
   contextLine: String?,
   choicePercents: List<Int>,
+  choiceStats: List<Int>,
+  lastResult: com.example.domain.model.MomentRatingEntry?,
   isBigActive: Boolean,
   timerEnabled: Boolean,
   secondsLeft: Int,
@@ -785,6 +790,18 @@ private fun MomentDecisionCard(
           )
         }
       }
+      if (scheduled?.isChained == true && lastResult != null) {
+        Text(
+          text =
+            stringResource(
+              id = if (lastResult.succeeded) R.string.label_match_last_good else R.string.label_match_last_bad,
+              lastResult.choiceLabel,
+            ),
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = if (lastResult.succeeded) DeltaPositive else DeltaNegative,
+          modifier = Modifier.testTag("match_last_result"),
+        )
+      }
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -792,6 +809,7 @@ private fun MomentDecisionCard(
       ) {
         val headerLabel =
           when {
+            scheduled?.isChained == true && !isBigActive -> stringResource(id = R.string.label_match_follow_up)
             scheduled?.isChained == true -> stringResource(id = R.string.label_match_chained_moment)
             isBigActive -> stringResource(id = R.string.label_match_big_moment)
             else -> stringResource(id = R.string.label_match_minute_format, currentMinute)
@@ -853,7 +871,7 @@ private fun MomentDecisionCard(
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "${choice.attribute.displayName} · $riskLabel",
+                text = "${choice.attribute.displayName} ${choiceStats.getOrNull(idx) ?: "-"}/25 · $riskLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -1081,10 +1099,18 @@ private fun FullTimeContent(
           Text(
             text = entry.text,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = logColor(entry.tone),
           )
         }
       }
     }
   }
 }
+
+@Composable
+private fun logColor(tone: Int) =
+  when {
+    tone > 0 -> DeltaPositive
+    tone < 0 -> DeltaNegative
+    else -> MaterialTheme.colorScheme.onSurface
+  }

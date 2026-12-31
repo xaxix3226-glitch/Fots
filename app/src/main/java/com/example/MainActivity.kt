@@ -279,6 +279,7 @@ class MainActivity : ComponentActivity() {
                 currentMoment = moment,
                 contextLine = contextLine,
                 choicePercents = percents,
+                choiceStats = if (moment != null) viewModel.getChoiceStats(save, moment) else emptyList(),
                 feedSpeed = save.matchFeedSpeed,
                 timerEnabled = save.bigMomentTimerEnabled,
                 isBusy = uiState.isSimulatingMonth,

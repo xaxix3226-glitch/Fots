@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.domain.model.valueOf
 import com.example.domain.logic.ClubWheel
 import com.example.domain.logic.MatchEngine
 import com.example.domain.logic.MonthSimulator
@@ -1349,6 +1350,9 @@ class MainViewModel(
       engine.computeSuccessPercent(save.player, match, choice, save.currentForm)
     }
   }
+
+  fun getChoiceStats(save: SaveGame, moment: MatchMoment): List<Int> =
+    moment.choices.map { save.player.attributes.valueOf(it.attribute)?.value ?: 1 }
 
   fun onPlanSlotChanged(index: Int, slot: PlanSlot) {
     val currentSave = _uiState.value.activeSave ?: return
