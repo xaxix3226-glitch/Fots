@@ -528,6 +528,15 @@ class Stage6MonthCoordinator(
     savedAtIso: String,
     seed: Long = Random.Default.nextLong(),
   ): SaveGame {
+    if (AcademyWeeklyEngine.isAcademyWeeklyMode(save, stage7Engine)) {
+      return AcademyWeeklyEngine.startOrResumeWeek(
+        save = save,
+        coordinator = this,
+        savedAtIso = savedAtIso,
+        seed = seed,
+      )
+    }
+
     if (save.activeScenario != null) {
       return save
     }
@@ -996,6 +1005,14 @@ class Stage6MonthCoordinator(
     save: SaveGame,
     savedAtIso: String,
   ): SaveGame {
+    if (save.activeAcademyWeekRun != null) {
+      return AcademyWeeklyEngine.acknowledgePendingChallengeAndContinue(
+        save = save,
+        coordinator = this,
+        savedAtIso = savedAtIso,
+      )
+    }
+
     val run = save.activeMonthRun ?: return save
     val challenge = run.pendingChallenge ?: return save
     var player = save.player
@@ -1051,6 +1068,14 @@ class Stage6MonthCoordinator(
     save: SaveGame,
     savedAtIso: String,
   ): SaveGame {
+    if (save.activeAcademyWeekRun != null) {
+      return AcademyWeeklyEngine.acknowledgePendingMatchAndContinue(
+        save = save,
+        coordinator = this,
+        savedAtIso = savedAtIso,
+      )
+    }
+
     val run = save.activeMonthRun ?: return save
     val match = run.pendingMatch ?: return save
     if (!match.finished) return save
