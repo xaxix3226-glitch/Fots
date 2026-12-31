@@ -193,11 +193,11 @@ class ShopTest {
     assertEquals("Aero9 Falcon Strike" to 600L, ShopItemId.BOOTS_AERO9_FALCON_STRIKE.displayName to ShopItemId.BOOTS_AERO9_FALCON_STRIKE.price)
     assertEquals("Kingsford Phantom Crown" to 2000L, ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN.displayName to ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN.price)
     assertEquals("Volcrest Thunder X" to 2000L, ShopItemId.BOOTS_VOLCREST_THUNDER_X.displayName to ShopItemId.BOOTS_VOLCREST_THUNDER_X.price)
-    assertEquals("Surge" to 15L, ShopItemId.ENERGY_SURGE_DRINK.displayName to ShopItemId.ENERGY_SURGE_DRINK.price)
-    assertEquals("Ball" to 100L, ShopItemId.EQUIP_BALL.displayName to ShopItemId.EQUIP_BALL.price)
-    assertEquals("Cones and ladder" to 250L, ShopItemId.EQUIP_CONES_AND_LADDER.displayName to ShopItemId.EQUIP_CONES_AND_LADDER.price)
-    assertEquals("Recovery kit" to 300L, ShopItemId.EQUIP_RECOVERY_KIT.displayName to ShopItemId.EQUIP_RECOVERY_KIT.price)
-    assertEquals("Physio visit" to 400L, ShopItemId.EQUIP_PHYSIO_VISIT.displayName to ShopItemId.EQUIP_PHYSIO_VISIT.price)
+    assertEquals("Surge drink" to 15L, ShopItemId.ENERGY_SURGE_DRINK.displayName to ShopItemId.ENERGY_SURGE_DRINK.price)
+    assertEquals("Ball" to 100L, ShopItemId.EQUIPMENT_BALL.displayName to ShopItemId.EQUIPMENT_BALL.price)
+    assertEquals("Cones and ladder" to 250L, ShopItemId.EQUIPMENT_CONES_AND_LADDER.displayName to ShopItemId.EQUIPMENT_CONES_AND_LADDER.price)
+    assertEquals("Recovery kit" to 300L, ShopItemId.EQUIPMENT_RECOVERY_KIT.displayName to ShopItemId.EQUIPMENT_RECOVERY_KIT.price)
+    assertEquals("Physio visit" to 400L, ShopItemId.EQUIPMENT_PHYSIO_VISIT.displayName to ShopItemId.EQUIPMENT_PHYSIO_VISIT.price)
   }
 
   @Test
@@ -309,11 +309,11 @@ class ShopTest {
     assertEquals(1.0, ShopEngine.trainYourselfMultiplier(baseSave, AttributeGroup.SPEED), 1e-6)
     assertEquals(1.0, ShopEngine.trainYourselfMultiplier(baseSave, AttributeGroup.PASSING_AND_SET_PIECES), 1e-6)
 
-    val (withBall, _) = ShopEngine.purchase(baseSave, ShopItemId.EQUIP_BALL, s7, "2027-08-01T00:00:00Z").getOrThrow()
+    val (withBall, _) = ShopEngine.purchase(baseSave, ShopItemId.EQUIPMENT_BALL, s7, "2027-08-01T00:00:00Z").getOrThrow()
     assertEquals(1.05, ShopEngine.trainYourselfMultiplier(withBall, AttributeGroup.SPEED), 1e-6)
     assertEquals(1.05, ShopEngine.trainYourselfMultiplier(withBall, AttributeGroup.PASSING_AND_SET_PIECES), 1e-6)
 
-    val (withBoth, _) = ShopEngine.purchase(withBall, ShopItemId.EQUIP_CONES_AND_LADDER, s7, "2027-08-01T00:00:00Z").getOrThrow()
+    val (withBoth, _) = ShopEngine.purchase(withBall, ShopItemId.EQUIPMENT_CONES_AND_LADDER, s7, "2027-08-01T00:00:00Z").getOrThrow()
     // 1.0 + 0.05 + 0.10 = 1.15 for SPEED, 1.05 for other groups.
     assertEquals(1.15, ShopEngine.trainYourselfMultiplier(withBoth, AttributeGroup.SPEED), 1e-6)
     assertEquals(1.05, ShopEngine.trainYourselfMultiplier(withBoth, AttributeGroup.PASSING_AND_SET_PIECES), 1e-6)
@@ -370,7 +370,7 @@ class ShopTest {
     val s7 = Stage7Engine(assets.clubs, assets.archetypes, assets.skills)
     val restPlan = MonthlyPlan.defaultRest()
     val kitSave = makeSave(player = makePlayer(gameDate = "2027-06-01", tier = AcademyTier.NONE, energy = 0, money = 1000L), clubId = null, trainingPlan = restPlan)
-    val (withKit, _) = ShopEngine.purchase(kitSave, ShopItemId.EQUIP_RECOVERY_KIT, s7, "2027-06-01T00:00:00Z").getOrThrow()
+    val (withKit, _) = ShopEngine.purchase(kitSave, ShopItemId.EQUIPMENT_RECOVERY_KIT, s7, "2027-06-01T00:00:00Z").getOrThrow()
     assertEquals(3, ShopEngine.restDayEnergyBonus(withKit))
 
     // Monthly rest: 10 TRAIN (NORMAL, -5 each = -50) + 6 REST (+6 base vs +9 with kit) starting from 0 (+50 start recovery).
@@ -419,24 +419,24 @@ class ShopTest {
 
     // Healthy player cannot buy Physio visit.
     val healthy = makeSave(player = makePlayer(money = 1000L, injuries = emptyList()))
-    assertFalse(ShopEngine.itemStatus(healthy, ShopItemId.EQUIP_PHYSIO_VISIT, s7).canBuy)
+    assertFalse(ShopEngine.itemStatus(healthy, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7).canBuy)
 
     // Injured player (20 days remaining) cuts to 15 days remaining, cannot reuse on same injury.
     val injury1 = Injury(id = "hamstring", name = "Hamstring Strain", severity = InjurySeverity.MAJOR, daysRemaining = 20, recurrenceCount = 0)
     val injured = makeSave(player = makePlayer(money = 1000L, injuries = listOf(injury1)))
-    assertTrue(ShopEngine.itemStatus(injured, ShopItemId.EQUIP_PHYSIO_VISIT, s7).canBuy)
+    assertTrue(ShopEngine.itemStatus(injured, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7).canBuy)
 
-    val (afterPhysio, _) = ShopEngine.purchase(injured, ShopItemId.EQUIP_PHYSIO_VISIT, s7, "2027-09-01T00:00:00Z").getOrThrow()
+    val (afterPhysio, _) = ShopEngine.purchase(injured, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7, "2027-09-01T00:00:00Z").getOrThrow()
     assertEquals(600L, afterPhysio.player.money)
     assertEquals(15, afterPhysio.player.injuries.single().daysRemaining)
     assertTrue(afterPhysio.player.injuries.single().physioUsed)
-    assertFalse(ShopEngine.itemStatus(afterPhysio, ShopItemId.EQUIP_PHYSIO_VISIT, s7).canBuy)
+    assertFalse(ShopEngine.itemStatus(afterPhysio, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7).canBuy)
 
     // Subsequent new injury (even same catalog id) can use Physio visit again.
     val injury2 = Injury(id = "hamstring", name = "Hamstring Strain", severity = InjurySeverity.MINOR, daysRemaining = 8, recurrenceCount = 1)
     val newInjurySave = afterPhysio.copy(player = afterPhysio.player.copy(injuries = listOf(injury2)))
-    assertTrue(ShopEngine.itemStatus(newInjurySave, ShopItemId.EQUIP_PHYSIO_VISIT, s7).canBuy)
-    val (afterSecondPhysio, _) = ShopEngine.purchase(newInjurySave, ShopItemId.EQUIP_PHYSIO_VISIT, s7, "2027-10-01T00:00:00Z").getOrThrow()
+    assertTrue(ShopEngine.itemStatus(newInjurySave, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7).canBuy)
+    val (afterSecondPhysio, _) = ShopEngine.purchase(newInjurySave, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7, "2027-10-01T00:00:00Z").getOrThrow()
     assertEquals(6, afterSecondPhysio.player.injuries.single().daysRemaining)
   }
 

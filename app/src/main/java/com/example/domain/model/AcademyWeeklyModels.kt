@@ -22,11 +22,35 @@ enum class CoachTrainingIntensity(
   HARD("Hard", 1.3, 12, ACADEMY_HARD_INJURY_CHANCE),
 }
 
+enum class AcademyDayOfWeek(
+  val dayIndex: Int,
+  val shortLabel: String,
+  val fullName: String,
+) {
+  MON(0, "Mon", "Monday"),
+  TUE(1, "Tue", "Tuesday"),
+  WED(2, "Wed", "Wednesday"),
+  THU(3, "Thu", "Thursday"),
+  FRI(4, "Fri", "Friday"),
+  SAT(5, "Sat", "Saturday"),
+  SUN(6, "Sun", "Sunday");
+
+  companion object {
+    fun fromIndex(index: Int): AcademyDayOfWeek =
+      entries.firstOrNull { it.dayIndex == index }
+        ?: throw IllegalArgumentException("Invalid academy day index: $index")
+  }
+}
+
 enum class AcademyDayKind(val displayName: String) {
   OWN_DAY("Own Day"),
+  JOB_LOCKED("Job"),
   TEAM_TRAINING("Team Training"),
   REST("Rest"),
+  REST_DAY("Rest Day"),
   MATCH("Match"),
+  MATCH_DAY("Match Day"),
+  FREE_DAY("Free Day"),
 }
 
 data class AcademyCalendarDayPreview(
