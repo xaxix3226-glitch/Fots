@@ -65,6 +65,10 @@ data class SaveGame(
   val proCareer: ProCareerState? = null,
   // Prompt 14 persisted state
   val trophies: List<TrophyEntry> = emptyList(),
+  val monthTally: PlayerTally = PlayerTally(),
+  val seasonTally: PlayerTally = PlayerTally(),
+  val careerTally: PlayerTally = PlayerTally(),
+  val seasonHistory: List<SeasonRecord> = emptyList(),
 ) {
   init {
     require(schemaVersion >= 1) { "schemaVersion must be >= 1, got $schemaVersion" }

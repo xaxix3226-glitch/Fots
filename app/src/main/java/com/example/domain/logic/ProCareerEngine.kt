@@ -1,5 +1,6 @@
 package com.example.domain.logic
 
+import com.example.domain.model.PlayerTally
 import com.example.domain.model.AcademyTier
 import com.example.domain.model.ActiveChallengeState
 import com.example.domain.model.ActiveProWeekRun
@@ -879,7 +880,7 @@ class ProCareerEngine(
                 majorInjuryLossAttribute = majorLoss,
               ),
           ),
-      )
+      ).recordMatch(match)
 
     return advanceProRun(updated, savedAtIso)
   }
@@ -1295,6 +1296,7 @@ class ProCareerEngine(
         leagueMatchSummaries = matchSummaries,
         stage7Notices = notices,
         isProReport = true,
+        tally = save.monthTally,
       )
 
     val baseSave =
@@ -1310,7 +1312,21 @@ class ProCareerEngine(
         lastMonthReport = if (careerDoneAt23) null else report,
         showingMonthReport = !careerDoneAt23,
         proCareer = updatedPro,
-      )
+      ).let { closed ->
+        // A week run only closes the month (and maybe the season) when the calendar month changes.
+        if (!advancesMonth) {
+          closed
+        } else {
+          val month = run.startDate.split('-')[1].toInt()
+          if (month != SeasonAwards.SEASON_END_MONTH) {
+            closed.copy(monthTally = PlayerTally())
+          } else {
+            val (archived, record) =
+              SeasonAwards.closeSeason(closed, run.startDate.substringBefore('-').toInt(), "Senior football", isPro = true)
+            archived.copy(monthTally = PlayerTally(), lastMonthReport = archived.lastMonthReport?.copy(season = record))
+          }
+        }
+      }
 
     return if (careerDoneAt23) {
       baseSave

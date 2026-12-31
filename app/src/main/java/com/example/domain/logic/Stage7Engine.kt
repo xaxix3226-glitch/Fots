@@ -637,7 +637,7 @@ class Stage7Engine(
         teammateHarmony = nextHarmony,
         totalMatchesPlayed = save.totalMatchesPlayed + 1,
         bestMatchRating = newBest,
-      )
+      ).recordMatch(match)
     return advanceTrialDay(
       save = intermediate,
       trial = trial.copy(pendingMatch = null),
@@ -646,6 +646,12 @@ class Stage7Engine(
       savedAtIso = savedAtIso,
     )
   }
+
+  fun findClubByName(name: String): ClubDefinition? = activeClubs.firstOrNull { it.name == name }
+
+  /** How strong a club's side is for this age group, with a little match-day variation. */
+  fun matchStrength(age: Int, club: ClubDefinition, rng: Random): Int =
+    (clubLevel(age, club) + rng.nextInt(-1, 2)).roundToInt().coerceIn(1, 25)
 
   fun pickOpponentClubName(
     club: ClubDefinition?,

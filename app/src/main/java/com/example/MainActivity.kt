@@ -240,6 +240,7 @@ class MainActivity : ComponentActivity() {
             if (save != null) {
               AttributesScreen(
                 player = save.player,
+                save = save,
                 onBack = viewModel::onReturnToCareer,
               )
             } else {

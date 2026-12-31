@@ -153,6 +153,18 @@ fun MonthReportScreen(
           }
         }
 
+        if (report.tally.appearances > 0) {
+          ReviewStatsCard(title = "Your month", tally = report.tally, awards = emptyList(), tag = "report_month_stats")
+        }
+        report.season?.let { season ->
+          ReviewStatsCard(
+            title = "Season ${season.label} review · ${season.team}",
+            tally = season.tally,
+            awards = season.awards,
+            tag = "report_season_review",
+          )
+        }
+
         // Coach or self comment
         Surface(
           shape = MaterialTheme.shapes.large,
@@ -558,6 +570,41 @@ fun MonthReportScreen(
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun ReviewStatsCard(
+  title: String,
+  tally: com.example.domain.model.PlayerTally,
+  awards: List<String>,
+  tag: String,
+) {
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, NavyOutlineSubtle),
+    modifier = Modifier.fillMaxWidth().testTag(tag),
+  ) {
+    Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+      listOf(
+          "Appearances: ${tally.appearances}",
+          "Goals: ${tally.goals} · Assists: ${tally.assists}",
+          "Tackles: ${tally.tackles} · Saves: ${tally.saves}",
+          "Average rating: " + String.format(java.util.Locale.US, "%.1f", tally.averageRating),
+        )
+        .forEach { line ->
+          Text(line, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        }
+      awards.forEach { award ->
+        Text(
+          text = "🏆 $award",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          color = DeltaPositive,
+        )
       }
     }
   }

@@ -1,5 +1,7 @@
 package com.example.data.json
 
+import com.example.domain.model.PlayerTally
+import com.example.domain.model.SeasonRecord
 import com.example.domain.model.AcademyTier
 import com.example.domain.model.ActiveChallengeState
 import com.example.domain.model.ActiveMatchState
@@ -668,6 +670,8 @@ data class MonthReportDto(
   val leagueMatchSummaries: List<String> = emptyList(),
   val stage7Notices: List<String> = emptyList(),
   val isProReport: Boolean = false,
+  val tally: PlayerTally = PlayerTally(),
+  val season: SeasonRecord? = null,
 ) {
   fun toDomain(): MonthReport =
     MonthReport(
@@ -696,6 +700,8 @@ data class MonthReportDto(
       leagueMatchSummaries = leagueMatchSummaries,
       stage7Notices = stage7Notices,
       isProReport = isProReport,
+      tally = tally,
+      season = season,
     )
 
   companion object {
@@ -726,6 +732,8 @@ data class MonthReportDto(
         leagueMatchSummaries = domain.leagueMatchSummaries,
         stage7Notices = domain.stage7Notices,
         isProReport = domain.isProReport,
+        tally = domain.tally,
+        season = domain.season,
       )
   }
 }
@@ -2066,6 +2074,10 @@ data class SaveGameDto(
   val proCareer: ProCareerStateDto? = null,
   // Prompt 14
   val trophies: List<TrophyEntryDto> = emptyList(),
+  val monthTally: PlayerTally = PlayerTally(),
+  val seasonTally: PlayerTally = PlayerTally(),
+  val careerTally: PlayerTally = PlayerTally(),
+  val seasonHistory: List<SeasonRecord> = emptyList(),
 ) {
   fun toDomain(): SaveGame =
     SaveGame(
@@ -2125,6 +2137,10 @@ data class SaveGameDto(
       matchFeedSpeed = matchFeedSpeed,
       proCareer = proCareer?.toDomain(),
       trophies = trophies.map { it.toDomain() },
+      monthTally = monthTally,
+      seasonTally = seasonTally,
+      careerTally = careerTally,
+      seasonHistory = seasonHistory,
     )
 
   companion object {
@@ -2185,6 +2201,10 @@ data class SaveGameDto(
         matchFeedSpeed = domain.matchFeedSpeed,
         proCareer = domain.proCareer?.let { ProCareerStateDto.fromDomain(it) },
         trophies = domain.trophies.map { TrophyEntryDto.fromDomain(it) },
+        monthTally = domain.monthTally,
+        seasonTally = domain.seasonTally,
+        careerTally = domain.careerTally,
+        seasonHistory = domain.seasonHistory,
       )
   }
 }

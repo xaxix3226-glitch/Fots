@@ -2,26 +2,32 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,9 +40,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,12 +58,37 @@ import com.example.domain.logic.MonthSimulator
 import com.example.domain.model.AttributeGroup
 import com.example.domain.model.AttributeKey
 import com.example.domain.model.Player
+import com.example.domain.model.PlayerTally
+import com.example.domain.model.Position
+import com.example.domain.model.SaveGame
+import com.example.domain.model.TrophyKind
 import com.example.domain.model.valueOf
+import com.example.ui.theme.DeltaPositive
 import com.example.ui.theme.NavyOutlineSubtle
+import java.util.Locale
+
+private enum class ProfileTab(val title: String) {
+  OVERVIEW("Overview"),
+  CAREER("Career"),
+  HONOURS("Honours"),
+}
+
+private data class AttributeSection(val title: String, val accent: Color, val groups: List<AttributeGroup>)
+
+private val SECTIONS =
+  listOf(
+    AttributeSection("Goalkeeping", Color(0xFF2DD4BF), listOf(AttributeGroup.GOALKEEPING)),
+    AttributeSection(
+      "Technical",
+      Color(0xFFF28B82),
+      listOf(AttributeGroup.BALL_CONTROL, AttributeGroup.PASSING_AND_SET_PIECES, AttributeGroup.ATTACKING, AttributeGroup.DEFENDING),
+    ),
+    AttributeSection("Mental", Color(0xFFA78BFA), listOf(AttributeGroup.MENTALITY)),
+    AttributeSection("Physical", Color(0xFF60A5FA), listOf(AttributeGroup.SPEED, AttributeGroup.POWER_AND_FITNESS)),
+  )
 
 /**
- * Read-only attributes view showing whole numbers only.
- * Groups stay collapsed by default until tapped.
+ * Player ID: identity card with attribute, career and honours tabs.
  * Never shows hidden progress, growth rate, scout visibility, or overall rating.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,14 +97,11 @@ fun AttributesScreen(
   player: Player,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
+  save: SaveGame? = null,
 ) {
   BackHandler(onBack = onBack)
 
-  val visibleGroups =
-    remember(player.position) {
-      MonthSimulator.eligibleGroupsFor(player.position.isGoalkeeper)
-    }
-  var expandedGroups by remember { mutableStateOf(emptySet<AttributeGroup>()) }
+  var tab by rememberSaveable { mutableStateOf(ProfileTab.OVERVIEW) }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -77,16 +111,13 @@ fun AttributesScreen(
       TopAppBar(
         title = {
           Text(
-            text = stringResource(id = R.string.screen_attributes_title),
+            text = "Player ID",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
           )
         },
         navigationIcon = {
-          IconButton(
-            onClick = onBack,
-            modifier = Modifier.testTag("attributes_back_button"),
-          ) {
+          IconButton(onClick = onBack, modifier = Modifier.testTag("attributes_back_button")) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = stringResource(id = R.string.action_back),
@@ -94,114 +125,262 @@ fun AttributesScreen(
             )
           }
         },
-        colors =
-          TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background,
-            scrolledContainerColor = MaterialTheme.colorScheme.surface,
-          ),
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
       )
     },
   ) { innerPadding ->
     Box(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .padding(innerPadding),
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
-      LazyColumn(
+      Column(
         modifier =
           Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .widthIn(max = 560.dp)
-            .padding(horizontal = 24.dp, vertical = 8.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        items(visibleGroups, key = { it.name }) { group ->
-          val isExpanded = group in expandedGroups
-          val keys = AttributeKey.entries.filter { it.group == group }
-          Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, NavyOutlineSubtle),
-            modifier = Modifier.fillMaxWidth(),
-          ) {
-            Column {
-              Row(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clickable {
-                      expandedGroups =
-                        if (isExpanded) expandedGroups - group else expandedGroups + group
-                    }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("career_attr_group_${group.name.lowercase()}"),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
+        IdentityCard(player)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          ProfileTab.entries.forEach { entry ->
+            val selected = entry == tab
+            Surface(
+              shape = MaterialTheme.shapes.medium,
+              color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).clickable { tab = entry }.testTag("profile_tab_${entry.name.lowercase()}"),
+            ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
                 Text(
-                  text = group.displayName,
-                  style = MaterialTheme.typography.titleMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
+                  text = entry.title,
+                  style = MaterialTheme.typography.labelLarge,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Icon(
-                  imageVector =
-                    if (isExpanded) {
-                      Icons.Default.KeyboardArrowUp
-                    } else {
-                      Icons.Default.KeyboardArrowDown
-                    },
-                  contentDescription =
-                    stringResource(
-                      id =
-                        if (isExpanded) {
-                          R.string.content_desc_collapse_group
-                        } else {
-                          R.string.content_desc_expand_group
-                        }
-                    ),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-              }
-
-              if (isExpanded) {
-                HorizontalDivider(color = NavyOutlineSubtle)
-                Column(
-                  modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                  verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                  for (key in keys) {
-                    val attr = player.attributes.valueOf(key) ?: continue
-                    Row(
-                      modifier = Modifier.fillMaxWidth(),
-                      horizontalArrangement = Arrangement.SpaceBetween,
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      Text(
-                        text = key.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                      )
-                      Text(
-                        text = attr.value.toString(),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color =
-                          if (attr.value >= 13) {
-                            MaterialTheme.colorScheme.primary
-                          } else {
-                            MaterialTheme.colorScheme.onSurface
-                          },
-                      )
-                    }
-                  }
-                }
               }
             }
           }
         }
+        when (tab) {
+          ProfileTab.OVERVIEW -> Overview(player)
+          ProfileTab.CAREER -> Career(save)
+          ProfileTab.HONOURS -> Honours(save)
+        }
       }
+    }
+  }
+}
+
+private fun prettyId(id: String): String =
+  id.split('_', '-').joinToString(" ") { part -> part.replaceFirstChar { it.uppercase(Locale.US) } }
+
+@Composable
+private fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
+  Surface(
+    shape = MaterialTheme.shapes.large,
+    color = MaterialTheme.colorScheme.surface,
+    border = BorderStroke(1.dp, NavyOutlineSubtle),
+    modifier = Modifier.fillMaxWidth(),
+  ) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+  }
+}
+
+@Composable
+private fun IdentityCard(player: Player) {
+  ProfileCard {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+      Box(
+        modifier = Modifier.size(88.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          text = (player.firstName.take(1) + player.lastName.take(1)).uppercase(Locale.US),
+          style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+      }
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = player.name,
+          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = "${prettyId(player.nationalityId)} · Age ${player.age}",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = "${player.position.name} · ${prettyId(player.archetypeId)}",
+          style = MaterialTheme.typography.titleMedium,
+          color = DeltaPositive,
+        )
+      }
+    }
+  }
+}
+
+/** Where a position sits on an upright pitch: x from the left, y from the opponents' goal line. */
+private fun pitchSpot(position: Position): Pair<Float, Float> =
+  when (position) {
+    Position.GK -> 0.5f to 0.93f
+    Position.CB -> 0.5f to 0.77f
+    Position.LB -> 0.15f to 0.74f
+    Position.RB -> 0.85f to 0.74f
+    Position.CDM -> 0.5f to 0.64f
+    Position.CM -> 0.5f to 0.5f
+    Position.CAM -> 0.5f to 0.36f
+    Position.LM -> 0.15f to 0.5f
+    Position.RM -> 0.85f to 0.5f
+    Position.LW -> 0.18f to 0.24f
+    Position.RW -> 0.82f to 0.24f
+    Position.ST -> 0.5f to 0.15f
+  }
+
+@Composable
+private fun PositionPitch(position: Position) {
+  ProfileCard {
+    Text("Position", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+      Canvas(modifier = Modifier.width(150.dp).height(200.dp)) {
+        val line = Stroke(width = 2.dp.toPx())
+        val color = Color(0xFF52708F)
+        drawRoundRect(color = color, cornerRadius = CornerRadius(8.dp.toPx()), style = line)
+        drawLine(color, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), line.width)
+        drawCircle(color, radius = size.width * 0.14f, style = line)
+        val box = Size(size.width * 0.55f, size.height * 0.16f)
+        drawRect(color, Offset((size.width - box.width) / 2, 0f), box, style = line)
+        drawRect(color, Offset((size.width - box.width) / 2, size.height - box.height), box, style = line)
+        val (x, y) = pitchSpot(position)
+        val spot = Offset(size.width * x, size.height * y)
+        drawCircle(DeltaPositive.copy(alpha = 0.3f), radius = 16.dp.toPx(), center = spot)
+        drawCircle(DeltaPositive, radius = 9.dp.toPx(), center = spot)
+      }
+    }
+  }
+}
+
+@Composable
+private fun Overview(player: Player) {
+  PositionPitch(player.position)
+  val visible = remember(player.position) { MonthSimulator.eligibleGroupsFor(player.position.isGoalkeeper) }
+  var collapsed by remember { mutableStateOf(emptySet<String>()) }
+  SECTIONS.forEach { section ->
+    val keys = AttributeKey.entries.filter { it.group in section.groups && it.group in visible && player.attributes.valueOf(it) != null }
+    if (keys.isEmpty()) return@forEach
+    val open = section.title !in collapsed
+    ProfileCard {
+      Row(
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .clickable { collapsed = if (open) collapsed + section.title else collapsed - section.title }
+            .testTag("career_attr_group_${section.title.lowercase()}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Box(modifier = Modifier.width(4.dp).height(22.dp).background(section.accent))
+        Text(
+          text = section.title,
+          style = MaterialTheme.typography.titleMedium,
+          color = MaterialTheme.colorScheme.onSurface,
+          modifier = Modifier.weight(1f),
+        )
+        Icon(
+          imageVector = if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+          contentDescription =
+            stringResource(id = if (open) R.string.content_desc_collapse_group else R.string.content_desc_expand_group),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      if (open) {
+        keys.forEach { key ->
+          val value = player.attributes.valueOf(key)?.value ?: 1
+          StatLine(key.displayName, value.toString(), highlight = value >= 13)
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun StatLine(label: String, value: String, highlight: Boolean = false) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    Text(
+      text = value,
+      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+      color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+    )
+  }
+}
+
+@Composable
+private fun TallyLines(tally: PlayerTally) {
+  StatLine("Appearances", tally.appearances.toString())
+  StatLine("Goals / Assists", "${tally.goals} / ${tally.assists}")
+  StatLine("Tackles / Saves", "${tally.tackles} / ${tally.saves}")
+  if (tally.appearances > 0) {
+    StatLine("Average rating", String.format(Locale.US, "%.1f", tally.averageRating))
+  }
+}
+
+@Composable
+private fun CardTitle(text: String) {
+  Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+}
+
+@Composable
+private fun Career(save: SaveGame?) {
+  if (save == null) return
+  ProfileCard {
+    CardTitle("Career summary")
+    TallyLines(save.careerTally)
+    if (save.bestMatchRating > 0.0) {
+      StatLine("Best match rating", String.format(Locale.US, "%.1f", save.bestMatchRating))
+    }
+  }
+  ProfileCard {
+    CardTitle("This season")
+    TallyLines(save.seasonTally)
+  }
+  save.seasonHistory.forEach { season ->
+    ProfileCard {
+      CardTitle("${season.label} · ${season.team}")
+      TallyLines(season.tally)
+    }
+  }
+}
+
+@Composable
+private fun Honours(save: SaveGame?) {
+  val trophies = save?.trophies.orEmpty()
+  if (trophies.isEmpty()) {
+    ProfileCard {
+      Text(
+        text = "No trophies or awards yet.",
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
+    return
+  }
+  trophies.forEach { trophy ->
+    ProfileCard {
+      CardTitle(trophy.tournamentName)
+      Text(
+        text = "${if (trophy.kind == TrophyKind.MEDAL) "Medal" else "Trophy"} · ${trophy.monthYear} · ${trophy.team}",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
     }
   }
 }

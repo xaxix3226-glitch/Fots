@@ -253,6 +253,8 @@ data class MonthReport(
   val leagueMatchSummaries: List<String> = emptyList(),
   val stage7Notices: List<String> = emptyList(),
   val isProReport: Boolean = false,
+  val tally: PlayerTally = PlayerTally(),
+  val season: SeasonRecord? = null,
 ) {
   init {
     require(monthLabel.isNotBlank())

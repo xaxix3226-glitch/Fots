@@ -1,5 +1,7 @@
 package com.example.domain.logic
 
+import com.example.domain.model.PlayerTally
+import com.example.domain.model.SeasonRecord
 import com.example.domain.model.AcademyTier
 import com.example.domain.model.ActiveChallengeState
 import com.example.domain.model.ActiveMatchState
@@ -345,6 +347,7 @@ class Stage6MonthCoordinator(
         seed = matchSeed,
         scenarioSuccessModifier = save.nextMatchSuccessMod,
         competitionName = tournament.name,
+        opponentStrengthOverride = tournamentOpponentStrength(player.age, tournament.currentDay, matchSeed),
       )
 
     val updatedSave =
@@ -383,7 +386,7 @@ class Stage6MonthCoordinator(
         teammateHarmony = nextHarmony,
         totalMatchesPlayed = save.totalMatchesPlayed + 1,
         bestMatchRating = nextBest,
-      )
+      ).recordMatch(match)
     if (stage7Engine != null) {
       val scoutRng = Random(match.seed xor 0x7F4A7C159E3779B9UL.toLong())
       val scout = stage7Engine.rollScoutEncounter(intermediate, isTournament = true, lastFormRating = match.rating, rng = scoutRng)
@@ -396,6 +399,12 @@ class Stage6MonthCoordinator(
       summaryText = summary,
       savedAtIso = savedAtIso,
     )
+  }
+
+  /** Each round of a tournament brings a tougher opponent. */
+  private fun tournamentOpponentStrength(age: Int, day: Int, seed: Long): Int {
+    val base = 3.0 + (age - 12) * 1.2
+    return (base + (day - 1) + Random(seed xor 0x524F554E44L).nextInt(-1, 2)).roundToInt().coerceIn(1, 25)
   }
 
   private fun finishTournamentDay(
@@ -692,6 +701,9 @@ class Stage6MonthCoordinator(
                   competitionName = "Academy League",
                   teamName = club.name,
                   opponentName = opponentClubName,
+                  teamStrengthOverride = stage7Engine.matchStrength(player.age, club, leagueRng),
+                  opponentStrengthOverride =
+                    stage7Engine.matchStrength(player.age, stage7Engine.findClubByName(opponentClubName) ?: club, leagueRng),
                 )
               val pausedSave =
                 currentSave.copy(
@@ -1065,7 +1077,7 @@ class Stage6MonthCoordinator(
             hadAnyInjuredDays = hadInjured,
             majorInjuryLossAttribute = majorLoss,
           ),
-      )
+      ).recordMatch(match)
 
     if (!isLeagueMatch && stage7Engine != null) {
       val scoutRng = Random(match.seed xor 0x9E3779B97F4A7C15UL.toLong())
@@ -1253,6 +1265,17 @@ class Stage6MonthCoordinator(
         emptyList()
       }
 
+    val monthTally = endSave.monthTally
+    var seasonRecord: SeasonRecord? = null
+    if (monthNumber == SeasonAwards.SEASON_END_MONTH) {
+      val teamName = stage7Engine?.getClub(save)?.name ?: tournamentTeamName(save.player)
+      val (closed, record) =
+        SeasonAwards.closeSeason(endSave, run.startDate.substringBefore('-').toInt(), teamName, isPro)
+      endSave = closed
+      seasonRecord = record
+    }
+    endSave = endSave.copy(monthTally = PlayerTally())
+
     val report =
       MonthReport(
         monthLabel = run.monthLabel,
@@ -1279,6 +1302,8 @@ class Stage6MonthCoordinator(
         leagueMatchesPlayed = run.leagueMatchesPlayed,
         leagueMatchSummaries = run.leagueMatchSummaries,
         stage7Notices = run.scoutEventsThisMonth + lifecycleNotices,
+        tally = monthTally,
+        season = seasonRecord,
       )
 
     val sanitizedPlan =
