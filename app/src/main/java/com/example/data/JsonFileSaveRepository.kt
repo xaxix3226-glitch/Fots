@@ -11,6 +11,8 @@ import com.example.domain.repository.SaveWriteResult
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -23,6 +25,9 @@ import java.io.IOException
  * - Never deletes or overwrites a damaged save file unless explicitly confirmed.
  * - Always writes a timestamped backup copy of a damaged save before replacing it.
  * - Writes new saves atomically via a temp file + rename.
+ * - Serializes all loads and writes through a single FIFO Mutex acquired before switching to IO.
+ * - Remembers when `save.json` is known valid after a successful load or write so repeated writes
+ *   do not re-parse the whole previous save; resets on unknown/failed writes.
  */
 class JsonFileSaveRepository(
   private val filesDir: File,
@@ -33,40 +38,51 @@ class JsonFileSaveRepository(
 ) : SaveRepository {
 
   private val saveAdapter = moshi.adapter(SaveGameDto::class.java).serializeNulls()
+  private val ioMutex = Mutex()
+  private var knownFileValid: Boolean = false
   private val saveFile: File
     get() = File(filesDir, SAVE_FILE_NAME)
 
-  override suspend fun loadSave(): SaveLoadResult = withContext(ioDispatcher) {
-    loadSaveBlocking()
+  override suspend fun loadSave(): SaveLoadResult = ioMutex.withLock {
+    withContext(ioDispatcher) {
+      val result = loadSaveBlocking()
+      knownFileValid = result is SaveLoadResult.Valid
+      result
+    }
   }
 
   override suspend fun writeSave(
     saveGame: SaveGame,
     confirmOverwriteDamaged: Boolean,
-  ): SaveWriteResult = withContext(ioDispatcher) {
-    try {
-      if (!filesDir.exists() && !filesDir.mkdirs()) {
-        return@withContext SaveWriteResult.Failure("Could not create save directory.")
-      }
-
-      var backupFileName: String? = null
-      if (saveFile.exists()) {
-        val currentState = loadSaveBlocking()
-        if (currentState is SaveLoadResult.Corrupted) {
-          if (!confirmOverwriteDamaged) {
-            return@withContext SaveWriteResult.ConfirmationRequiredForDamagedSave
-          }
-          val backupFile = createDamagedBackupFile()
-          saveFile.copyTo(backupFile, overwrite = false)
-          backupFileName = backupFile.name
+  ): SaveWriteResult = ioMutex.withLock {
+    withContext(ioDispatcher) {
+      try {
+        if (!filesDir.exists() && !filesDir.mkdirs()) {
+          knownFileValid = false
+          return@withContext SaveWriteResult.Failure("Could not create save directory.")
         }
-      }
 
-      val json = saveAdapter.toJson(SaveGameDto.fromDomain(saveGame))
-      writeAtomically(json)
-      SaveWriteResult.Success(backupFileName = backupFileName)
-    } catch (e: Exception) {
-      SaveWriteResult.Failure(e.message ?: "Failed to save game.")
+        var backupFileName: String? = null
+        if (saveFile.exists() && !knownFileValid) {
+          val currentState = loadSaveBlocking()
+          if (currentState is SaveLoadResult.Corrupted) {
+            if (!confirmOverwriteDamaged) {
+              return@withContext SaveWriteResult.ConfirmationRequiredForDamagedSave
+            }
+            val backupFile = createDamagedBackupFile()
+            saveFile.copyTo(backupFile, overwrite = false)
+            backupFileName = backupFile.name
+          }
+        }
+
+        val json = saveAdapter.toJson(SaveGameDto.fromDomain(saveGame))
+        writeAtomically(json)
+        knownFileValid = true
+        SaveWriteResult.Success(backupFileName = backupFileName)
+      } catch (e: Exception) {
+        knownFileValid = false
+        SaveWriteResult.Failure(e.message ?: "Failed to save game.")
+      }
     }
   }
 

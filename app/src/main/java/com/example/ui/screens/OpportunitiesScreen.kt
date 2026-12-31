@@ -461,7 +461,7 @@ fun OpportunitiesScreen(
   // Day 2 Trial Challenge Result Dialog
   if (trialChallenge != null) {
     AlertDialog(
-      onDismissRequest = onAcknowledgeTrialChallenge,
+      onDismissRequest = {},
       title = { Text(text = stringResource(id = R.string.label_trial_challenge_title)) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

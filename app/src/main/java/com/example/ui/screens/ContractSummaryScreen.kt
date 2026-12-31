@@ -57,7 +57,7 @@ fun ContractSummaryScreen(
 ) {
   val isCompletedAt23 = proCareer?.careerCompletedAt23 == true
   val primaryAction = if (isCompletedAt23) onBackToCareer else onContinueCareer
-  BackHandler(onBack = primaryAction)
+  BackHandler(onBack = onBackToCareer)
 
   Scaffold(
     modifier = modifier.fillMaxSize(),

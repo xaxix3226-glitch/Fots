@@ -145,7 +145,7 @@ fun AttributesScreen(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        IdentityCard(player)
+        IdentityCard(player, save?.relationships?.familySummary.orEmpty())
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           ProfileTab.entries.forEach { entry ->
             val selected = entry == tab
@@ -192,7 +192,7 @@ internal fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun IdentityCard(player: Player) {
+private fun IdentityCard(player: Player, familySummary: String = "") {
   ProfileCard {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       Box(
@@ -221,6 +221,13 @@ private fun IdentityCard(player: Player) {
           style = MaterialTheme.typography.titleMedium,
           color = DeltaPositive,
         )
+        if (familySummary.isNotBlank()) {
+          Text(
+            text = "Family: $familySummary",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       }
     }
   }

@@ -572,6 +572,7 @@ class Stage7Engine(
           competitionName = "Trial · Day ${trial.currentDay}",
           teamName = "${trial.clubName} Trial XI",
           opponentName = trialOppName,
+          bootsSuccessModifier = ShopEngine.bestBootsBonus(save),
         )
       val updated =
         save.copy(
@@ -761,28 +762,52 @@ class Stage7Engine(
     save: SaveGame,
     offer: ClubOffer,
     savedAtIso: String,
+    rng: Random = Random.Default,
   ): Pair<SaveGame?, String?> {
     if (offer.isProContract) return null to "Use pro contract accept flow."
     if (parseMonth(save.player.gameDate) != 6) {
       return null to "You may switch academy only in June."
     }
+    // Prompt 21: under-18 family can block a club switch (5% Close, 15% Good/Neutral, 50% Strained).
+    // Removes THAT offer only; other offers can arrive next window.
+    if (RelationshipsEngine.familyBlocksUnder18Move(save, rng)) {
+      val blockedSave =
+        save.copy(
+          schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+          savedAtIso = savedAtIso,
+          academyOffers = save.academyOffers.filterNot { it.id == offer.id },
+          scoutNotices = (save.scoutNotices + "Your family blocked the move to ${offer.clubName}.").takeLast(12),
+        )
+      return blockedSave to "Your family said no to ${offer.clubName}. That offer is gone; others may come next window."
+    }
     val newTrust = newCoachTrust(save.player.reputation)
     val nextPlayer = save.player.copy(academyTier = offer.tier.toAcademyTier())
     val updatedPromise = if (save.proPromiseClubId == offer.clubId) save.proPromiseClubId else null
     val nextCustomClub = if (save.customClub?.id == offer.clubId) save.customClub else null
-    return save.copy(
-      schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
-      savedAtIso = savedAtIso,
-      player = nextPlayer,
-      clubId = offer.clubId,
-      customClub = nextCustomClub,
-      coachTrust = newTrust,
-      academyWarningActive = false,
-      lastClubAgeGroup = AgeGroup.forAge(nextPlayer.age),
-      proPromiseClubId = updatedPromise,
-      academyOffers = save.academyOffers.filterNot { it.id == offer.id },
-      scoutNotices = (save.scoutNotices + "Joined ${offer.clubName} (${offer.tier.name}). Parents agreed.").takeLast(12),
-    ) to null
+    val switched =
+      save.copy(
+        schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+        savedAtIso = savedAtIso,
+        player = nextPlayer,
+        clubId = offer.clubId,
+        customClub = nextCustomClub,
+        coachTrust = newTrust,
+        academyWarningActive = false,
+        lastClubAgeGroup = AgeGroup.forAge(nextPlayer.age),
+        proPromiseClubId = updatedPromise,
+        academyOffers = save.academyOffers.filterNot { it.id == offer.id },
+        leagueSeason = null,
+        activeAcademyWeekRun = null,
+        academyWeeklyState =
+          save.academyWeeklyState.copy(
+            currentWeek = 1,
+            sitOutTeamTraining = false,
+            monthAccumulator = null,
+            awaitingNextAugustLeague = false,
+          ),
+        scoutNotices = (save.scoutNotices + "Joined ${offer.clubName} (${offer.tier.name}). Parents agreed.").takeLast(12),
+      )
+    return RelationshipsEngine.ensureRelationships(switched, rng) to null
   }
 
   fun askForMoreWage(
@@ -895,32 +920,37 @@ class Stage7Engine(
         highestLevelReached = proLevel,
       ).sanitizedForPosition(save.player.position)
 
-    return save.copy(
-      schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
-      savedAtIso = savedAtIso,
-      clubId = offer.clubId,
-      customClub = nextCustomClub,
-      player = save.player.copy(academyTier = offer.tier.toAcademyTier()),
-      proContractOffer = null,
-      signedProContract = summary,
-      proCareer = initialProCareer,
-      // Stop youth systems immediately once a pro contract is signed.
-      activeJobId = null,
-      jobOffers = emptyList(),
-      tournamentOffers = emptyList(),
-      activeTournament = null,
-      activeTournamentMatch = null,
-      tournamentsBlockedBySchool = false,
-      openTrials = emptyList(),
-      trialInvites = emptyList(),
-      academyOffers = emptyList(),
-      proPromiseClubId = null,
-      academyWarningActive = false,
-      foreignWatchlist = emptyList(),
-      activeScenario = null,
-      followUpQueue = emptyList(),
-      scoutNotices = (save.scoutNotices + "Signed first pro contract with ${offer.clubName}!").takeLast(12),
-    )
+    val signed =
+      save.copy(
+        schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+        savedAtIso = savedAtIso,
+        clubId = offer.clubId,
+        customClub = nextCustomClub,
+        player = save.player.copy(academyTier = offer.tier.toAcademyTier()),
+        proContractOffer = null,
+        signedProContract = summary,
+        proCareer = initialProCareer,
+        // Stop youth systems immediately once a pro contract is signed.
+        activeJobId = null,
+        jobOffers = emptyList(),
+        tournamentOffers = emptyList(),
+        activeTournament = null,
+        activeTournamentMatch = null,
+        tournamentsBlockedBySchool = false,
+        openTrials = emptyList(),
+        trialInvites = emptyList(),
+        academyOffers = emptyList(),
+        proPromiseClubId = null,
+        academyWarningActive = false,
+        foreignWatchlist = emptyList(),
+        activeScenario = null,
+        followUpQueue = emptyList(),
+        leagueSeason = null,
+        activeAcademyWeekRun = null,
+        academyWeeklyState = com.example.domain.model.AcademyWeeklyState(hasReachedFirstAugust = save.academyWeeklyState.hasReachedFirstAugust),
+        scoutNotices = (save.scoutNotices + "Signed first pro contract with ${offer.clubName}!").takeLast(12),
+      )
+    return RelationshipsEngine.onSignProContract(signed, offer.clubId)
   }
 
   /**
@@ -1129,6 +1159,19 @@ class Stage7Engine(
         foreignWatchlist = watchlist,
         trialInvites = invites,
         lastSeasonYearChecked = lastSeasonYear,
+        leagueSeason = if (clubId != save.clubId) null else save.leagueSeason,
+        activeAcademyWeekRun = if (clubId != save.clubId) null else save.activeAcademyWeekRun,
+        academyWeeklyState =
+          if (clubId != save.clubId) {
+            save.academyWeeklyState.copy(
+              currentWeek = 1,
+              sitOutTeamTraining = false,
+              monthAccumulator = null,
+              awaitingNextAugustLeague = false,
+            )
+          } else {
+            save.academyWeeklyState
+          },
         scoutNotices = (save.scoutNotices + notices).takeLast(12),
       )
     return nextSave to notices

@@ -1,18 +1,20 @@
 package com.example.domain.model
 
-import com.squareup.moshi.JsonClass
-
-val RIVAL_FIRST_NAMES = listOf(
+val RIVAL_FIRST_NAMES: List<String> = listOf(
   "Thabo", "Liam", "Mateo", "Jonas", "Lucas", "Marco", "Pedro", "Diego",
-  "Tiago", "Daan", "Chidi", "Kwame", "Sipho", "Jack", "Hugo", "Luca"
+  "Tiago", "Daan", "Chidi", "Kwame", "Sipho", "Jack", "Hugo", "Luca",
 )
 
-val RIVAL_LAST_NAMES = listOf(
+val RIVAL_LAST_NAMES: List<String> = listOf(
   "Dlamini", "Smith", "Garcia", "Weber", "Martin", "Rossi", "Silva", "Gomez",
-  "Costa", "De Vries", "Okafor", "Mensah", "Nkosi", "Taylor", "Moreau", "Romano"
+  "Costa", "De Vries", "Okafor", "Mensah", "Nkosi", "Taylor", "Moreau", "Romano",
 )
 
-@JsonClass(generateAdapter = true)
+const val MAX_TOURNAMENT_HISTORY: Int = 100
+const val MIN_TOURNAMENT_AWARD_MATCHES: Int = 2
+const val MIN_SEASON_AWARD_MATCHES: Int = 10
+const val MIN_STATS_AVG_RATING_MATCHES: Int = 5
+
 data class StatEntry(
   val name: String,
   val value: Int,
@@ -34,16 +36,41 @@ data class RivalPlayer(
   val ratingSum: Double = 0.0,
   val ratingCount: Int = 0,
   val cleanSheets: Int = 0,
+  val isUser: Boolean = false,
 ) {
   val averageRating: Double
     get() = if (ratingCount == 0) 0.0 else ratingSum / ratingCount
 
   val form: FormLevel
-    get() = FormLevel.AVERAGE
+    get() =
+      when {
+        ratingCount == 0 -> FormLevel.AVERAGE
+        averageRating < 5.5 -> FormLevel.POOR
+        averageRating < 6.8 -> FormLevel.AVERAGE
+        averageRating < 7.8 -> FormLevel.GOOD
+        else -> FormLevel.EXCELLENT
+      }
 }
+
+data class MatchPlayerStatLine(
+  val playerId: String,
+  val playerName: String,
+  val teamId: String,
+  val position: Position,
+  val goals: Int = 0,
+  val assists: Int = 0,
+  val tackles: Int = 0,
+  val saves: Int = 0,
+  val rating: Double = 6.0,
+  val started: Boolean = true,
+  val isUser: Boolean = false,
+)
 
 data class LeagueFixture(
   val matchId: String,
+  val roundIndex: Int = 0,
+  val monthNumber: Int = 1,
+  val weekNumber: Int = 1,
   val monthDate: String,
   val homeClubId: String,
   val awayClubId: String,
@@ -54,12 +81,14 @@ data class LeagueFixture(
   val homeAssisters: List<String> = emptyList(),
   val awayScorers: List<String> = emptyList(),
   val awayAssisters: List<String> = emptyList(),
+  val playerStatLines: List<MatchPlayerStatLine> = emptyList(),
   val playerRating: Double? = null,
   val playerGoals: Int = 0,
   val playerAssists: Int = 0,
   val playerTackles: Int = 0,
   val playerSaves: Int = 0,
   val playerStarted: Boolean = false,
+  val userPlayed: Boolean = false,
 )
 
 @JsonClass(generateAdapter = true)
@@ -77,15 +106,45 @@ data class LeagueTableEntry(
   val lastFive: List<String> = emptyList(),
 )
 
+data class AwardCandidate(
+  val playerId: String,
+  val playerName: String,
+  val teamName: String,
+  val valueLabel: String,
+  val primaryValue: Double,
+  val matchesPlayed: Int,
+  val averageRating: Double,
+  val isUser: Boolean = false,
+)
+
+data class LeagueAwardStanding(
+  val category: String,
+  val entries: List<AwardCandidate> = emptyList(),
+)
+
 data class LeagueSeasonRecord(
+  val seasonId: String = "",
   val seasonLabel: String,
+  val startYear: Int = 2027,
+  val isFirstHalf: Boolean = true,
+  val isMidSeasonJanJoin: Boolean = false,
   val clubIds: List<String>,
+  val clubNames: Map<String, String> = emptyMap(),
+  val clubTiers: Map<String, ClubTier> = emptyMap(),
   val fixtures: List<LeagueFixture>,
   val table: List<LeagueTableEntry>,
   val playerStats: RivalPlayer,
   val allPlayers: List<RivalPlayer> = emptyList(),
   val awardWinners: Map<String, String> = emptyMap(),
+  val awardStandings: List<LeagueAwardStanding> = emptyList(),
   val completed: Boolean = false,
+)
+
+data class TournamentRivalTeam(
+  val id: String,
+  val name: String,
+  val strength: Int,
+  val players: List<RivalPlayer> = emptyList(),
 )
 
 data class TournamentMatchRecord(
@@ -130,10 +189,20 @@ data class TournamentHistoryRecord(
   val entryFee: Long,
   val prize: Long,
   val matches: List<TournamentMatchRecord>,
+  val myTeamPlayers: List<RivalPlayer> = emptyList(),
   val playerStats: TournamentPlayerStats,
   val championName: String,
   val finalScore: String,
   val awardWinners: Map<String, String>,
+  val awardStandings: List<LeagueAwardStanding> = emptyList(),
   val topScorers: List<StatEntry>,
   val topAssisters: List<StatEntry>,
+)
+
+data class TournamentHistoryTotals(
+  val played: Int = 0,
+  val won: Int = 0,
+  val runnersUp: Int = 0,
+  val totalGoals: Int = 0,
+  val totalAssists: Int = 0,
 )

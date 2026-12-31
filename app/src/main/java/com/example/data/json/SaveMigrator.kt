@@ -1056,6 +1056,450 @@ internal val MigrationV12ToV13: SaveMigrationStep =
     output.readUtf8()
   }
 
+/**
+ * Migration v13 -> v14 (Prompts 15–17):
+ * - Updates schemaVersion to 14.
+ * - Adds leagueSeason = null, lastCompletedLeagueSeason = null,
+ *   tournamentHistory = [], and tournamentHistoryTotals defaults.
+ */
+internal val MigrationV13ToV14: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 13) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(14)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("leagueSeason" !in present) {
+          w.name("leagueSeason").nullValue()
+        }
+        if ("lastCompletedLeagueSeason" !in present) {
+          w.name("lastCompletedLeagueSeason").nullValue()
+        }
+        if ("tournamentHistory" !in present) {
+          w.name("tournamentHistory").beginArray().endArray()
+        }
+        if ("tournamentHistoryTotals" !in present) {
+          w.name("tournamentHistoryTotals").beginObject()
+          w.name("played").value(0)
+          w.name("won").value(0)
+          w.name("runnersUp").value(0)
+          w.name("totalGoals").value(0)
+          w.name("totalAssists").value(0)
+          w.endObject()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * Migration v14 -> v15 (Reconciling Prompts 15–17 with PlayerTally / SeasonRecord):
+ * - Updates schemaVersion to 15.
+ * - Idempotently ensures both Prompt 15–17 fields (leagueSeason,
+ *   lastCompletedLeagueSeason, tournamentHistory, tournamentHistoryTotals) and
+ *   newer tally fields (monthTally, seasonTally, careerTally, seasonHistory)
+ *   exist, preserving any existing data from either prior save layout and never
+ *   inventing past results.
+ */
+internal val MigrationV14ToV15: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 14) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+
+    fun writeEmptyTally(w: JsonWriter, fieldName: String) {
+      w.name(fieldName).beginObject()
+      w.name("appearances").value(0)
+      w.name("starts").value(0)
+      w.name("goals").value(0)
+      w.name("assists").value(0)
+      w.name("tackles").value(0)
+      w.name("saves").value(0)
+      w.name("ratingSum").value(0.0)
+      w.name("ratingCount").value(0)
+      w.endObject()
+    }
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(15)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("leagueSeason" !in present) {
+          w.name("leagueSeason").nullValue()
+        }
+        if ("lastCompletedLeagueSeason" !in present) {
+          w.name("lastCompletedLeagueSeason").nullValue()
+        }
+        if ("tournamentHistory" !in present) {
+          w.name("tournamentHistory").beginArray().endArray()
+        }
+        if ("tournamentHistoryTotals" !in present) {
+          w.name("tournamentHistoryTotals").beginObject()
+          w.name("played").value(0)
+          w.name("won").value(0)
+          w.name("runnersUp").value(0)
+          w.name("totalGoals").value(0)
+          w.name("totalAssists").value(0)
+          w.endObject()
+        }
+        if ("monthTally" !in present) writeEmptyTally(w, "monthTally")
+        if ("seasonTally" !in present) writeEmptyTally(w, "seasonTally")
+        if ("careerTally" !in present) writeEmptyTally(w, "careerTally")
+        if ("seasonHistory" !in present) {
+          w.name("seasonHistory").beginArray().endArray()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * Migration v15 -> v16 (Prompt 21 — Relationships):
+ * - Updates schemaVersion to 16.
+ * - Adds empty relationships state with familyRolled = false so old saves
+ *   roll their family once on first load/ensure without losing any data.
+ */
+internal val MigrationV15ToV16: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 15) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(16)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("relationships" !in present) {
+          w.name("relationships").beginObject()
+          w.name("familyRolled").value(false)
+          w.name("people").beginArray().endArray()
+          w.endObject()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * Migration v16 -> v17 (Prompt 22 — Inbox):
+ * - Updates schemaVersion to 17.
+ * - Adds empty inbox state without modifying any existing messages, offers, or relationships.
+ */
+internal val MigrationV16ToV17: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 16) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(17)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("inbox" !in present) {
+          w.name("inbox").beginObject()
+          w.name("messages").beginArray().endArray()
+          w.name("freeBootsOffered").value(false)
+          w.name("freeBootsAccepted").value(false)
+          w.name("nextSequenceNumber").value(1L)
+          w.endObject()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private data class Migration18Context(
+  val month: Int = 1,
+  val clubId: String? = null,
+  val hasSignedPro: Boolean = false,
+  val hasProCareer: Boolean = false,
+  val leagueCompleted: Boolean = false,
+)
+
+private fun readMigration18Context(rawJson: String): Migration18Context {
+  var month = 1
+  var clubId: String? = null
+  var hasSignedPro = false
+  var hasProCareer = false
+  var leagueCompleted = false
+
+  val reader = JsonReader.of(Buffer().writeUtf8(rawJson))
+  reader.use { r ->
+    r.beginObject()
+    while (r.hasNext()) {
+      when (r.nextName()) {
+        "player" -> {
+          if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            r.beginObject()
+            while (r.hasNext()) {
+              when (r.nextName()) {
+                "gameDate" -> {
+                  if (r.peek() == JsonReader.Token.STRING) {
+                    val dateStr = r.nextString()
+                    month = dateStr.split("-").getOrNull(1)?.toIntOrNull() ?: 1
+                  } else {
+                    r.skipValue()
+                  }
+                }
+                else -> r.skipValue()
+              }
+            }
+            r.endObject()
+          } else {
+            r.skipValue()
+          }
+        }
+        "clubId" -> {
+          clubId = if (r.peek() == JsonReader.Token.STRING) r.nextString() else { r.skipValue(); null }
+        }
+        "signedProContract" -> {
+          hasSignedPro = r.peek() != JsonReader.Token.NULL
+          r.skipValue()
+        }
+        "proCareer" -> {
+          hasProCareer = r.peek() != JsonReader.Token.NULL
+          r.skipValue()
+        }
+        "leagueSeason" -> {
+          if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            r.beginObject()
+            while (r.hasNext()) {
+              when (r.nextName()) {
+                "completed" -> {
+                  leagueCompleted = if (r.peek() == JsonReader.Token.BOOLEAN) r.nextBoolean() else { r.skipValue(); false }
+                }
+                else -> r.skipValue()
+              }
+            }
+            r.endObject()
+          } else {
+            r.skipValue()
+          }
+        }
+        else -> r.skipValue()
+      }
+    }
+    r.endObject()
+  }
+  return Migration18Context(
+    month = month,
+    clubId = clubId,
+    hasSignedPro = hasSignedPro,
+    hasProCareer = hasProCareer,
+    leagueCompleted = leagueCompleted,
+  )
+}
+
+/**
+ * Migration v17 -> v18 (Academy 8-team Aug–May league & Weekly Academy Calendar):
+ * - Updates schemaVersion to 18.
+ * - Clears any unfinished old leagueSeason so the new 8-team Aug–May schedule begins next August.
+ * - Preserves lastCompletedLeagueSeason, seasonHistory, and all trophies intact.
+ * - Initializes academyWeeklyState and activeAcademyWeekRun safely.
+ */
+internal val MigrationV17ToV18: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 17) { rawJson ->
+    val ctx = readMigration18Context(rawJson)
+    val awaitingNextAugust =
+      !ctx.hasProCareer &&
+        !ctx.hasSignedPro &&
+        !ctx.clubId.isNullOrBlank() &&
+        ctx.month !in listOf(6, 7, 8)
+
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    fun writeRestSlot(w: JsonWriter, fieldName: String) {
+      w.name(fieldName).beginObject()
+      w.name("type").value("REST")
+      w.name("group").nullValue()
+      w.name("targetPersonId").nullValue()
+      w.name("targetPersonName").nullValue()
+      w.endObject()
+    }
+
+    val present = mutableSetOf<String>()
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(18)
+            }
+            "leagueSeason" -> {
+              if (r.peek() != JsonReader.Token.NULL && !ctx.leagueCompleted) {
+                r.skipValue()
+                w.name("leagueSeason").nullValue()
+              } else {
+                w.name("leagueSeason")
+                copyJsonValue(r, w)
+              }
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("academyWeeklyState" !in present) {
+          w.name("academyWeeklyState").beginObject()
+          w.name("currentWeek").value(1)
+          writeRestSlot(w, "mondaySlot")
+          writeRestSlot(w, "wednesdaySlot")
+          writeRestSlot(w, "sundaySlot")
+          w.name("sitOutTeamTraining").value(false)
+          w.name("hasReachedFirstAugust").value(true)
+          w.name("awaitingNextAugustLeague").value(awaitingNextAugust)
+          w.name("monthAccumulator").nullValue()
+          w.endObject()
+        }
+        if ("activeAcademyWeekRun" !in present) {
+          w.name("activeAcademyWeekRun").nullValue()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+/**
+ * Migration v18 -> v19 (Shop):
+ * - Updates schemaVersion to 19.
+ * - Adds default empty shopState if missing.
+ */
+internal val MigrationV18ToV19: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 18) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(19)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("shopState" !in present) {
+          w.name("shopState").beginObject()
+          w.name("ownedBoots").beginArray().endArray()
+          w.name("hasBall").value(false)
+          w.name("hasConesAndLadder").value(false)
+          w.name("hasRecoveryKit").value(false)
+          w.name("lastEnergyDrinkPeriodKey").nullValue()
+          w.endObject()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
 private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
   listOf(
     MigrationV1ToV2,
@@ -1070,6 +1514,12 @@ private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
     MigrationV10ToV11,
     MigrationV11ToV12,
     MigrationV12ToV13,
+    MigrationV13ToV14,
+    MigrationV14ToV15,
+    MigrationV15ToV16,
+    MigrationV16ToV17,
+    MigrationV17ToV18,
+    MigrationV18ToV19,
   )
 
 fun defaultSaveMigrator(): SaveMigrator =

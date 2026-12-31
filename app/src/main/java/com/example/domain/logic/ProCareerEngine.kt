@@ -8,10 +8,12 @@ import com.example.domain.model.AttributeChange
 import com.example.domain.model.AttributeGroup
 import com.example.domain.model.AttributeKey
 import com.example.domain.model.AttributeValue
+import com.example.domain.model.BondStatus
 import com.example.domain.model.CURRENT_SAVE_SCHEMA_VERSION
 import com.example.domain.model.ClubDefinition
 import com.example.domain.model.ClubTier
 import com.example.domain.model.CommentContext
+import com.example.domain.model.SPEND_TIME_ENERGY_COST
 import com.example.domain.model.CommentSpeaker
 import com.example.domain.model.DAYS_PER_SLOT
 import com.example.domain.model.EnergyBand
@@ -131,7 +133,9 @@ class ProCareerEngine(
         val offers =
           filteredPool.shuffled(rng).take(offerCount).mapIndexed { idx, club ->
             val years = rng.nextInt(2, 5)
-            val wage = Stage7Engine.proMonthlyWage(club)
+            val baseWage = Stage7Engine.proMonthlyWage(club)
+            val agentBonus = RelationshipsEngine.agentWageBonusFraction(save)
+            val wage = (baseWage * (1.0 + agentBonus)).toLong()
             ProMessage(
               id = "fa_${club.id}_${date}_$idx",
               title = "Contract offer: ${club.name}",
@@ -176,7 +180,9 @@ class ProCareerEngine(
         val offers =
           candidates.shuffled(rng).take(count).mapIndexed { idx, club ->
             val years = rng.nextInt(2, 5)
-            val wage = Stage7Engine.proMonthlyWage(club)
+            val baseWage = Stage7Engine.proMonthlyWage(club)
+            val agentBonus = RelationshipsEngine.agentWageBonusFraction(save)
+            val wage = (baseWage * (1.0 + agentBonus)).toLong()
             ProMessage(
               id = "xfer_${club.id}_${date}_$idx",
               title = "Transfer offer: ${club.name}",
@@ -403,7 +409,7 @@ class ProCareerEngine(
 
           // Selection formula:
           // yourScore = keyAvg + trust/20 + form(-1..+2) - (2 if red energy) + (3 if rival injured)
-          // rivalLevel = proClubLevel + (-1..+2)
+          // rivalLevel = proClubLevel + (+1..+4)
           val keyAvg = stage7Engine.archetypeKeyAverage(player)
           val formBonus =
             when (currentSave.currentForm) {
@@ -417,7 +423,7 @@ class ProCareerEngine(
           val rivalBonus = if (rivalBonusActive) 3.0 else 0.0
           val yourScore = keyAvg + (currentSave.coachTrust / 20.0) + formBonus - energyPenalty + rivalBonus
           val clubLvl = Stage7Engine.proClubLevel(activeClub)
-          val rivalLevel = clubLvl + matchRng.nextInt(-1, 3)
+          val rivalLevel = clubLvl + matchRng.nextInt(1, 5)
 
           val exhausted = player.energy < EnergyBand.EXHAUSTED_BELOW
           val didStart = energyBand != EnergyBand.RED && yourScore >= rivalLevel
@@ -473,6 +479,7 @@ class ProCareerEngine(
               opponentName = oppName,
               teamStrengthOverride = teamStrength,
               opponentStrengthOverride = oppStrength,
+              bootsSuccessModifier = ShopEngine.bestBootsBonus(currentSave),
             )
 
           val paused =
@@ -506,12 +513,13 @@ class ProCareerEngine(
       val stepRng = Random(run.seed xor ((run.stepCounter + 1L) * 0xBF58476D1CE4E5B9UL.toLong()))
 
       if (player.injuries.any { it.daysRemaining > 0 }) {
-        val nextEnergy = (player.energy + REST_ENERGY_RESTORE).coerceIn(0, 100)
+        val nextEnergy = (player.energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(currentSave)).coerceIn(0, 100)
         val nextHappiness = (player.happiness + 2).coerceIn(0, 100)
         val updatedInjuries = mutableListOf<Injury>()
         val recovered = run.recoveredInjuryNames.toMutableList()
+        val healRate = if (currentSave.relationships.familyStatus == BondStatus.CLOSE) DAYS_PER_SLOT * 1.1 else DAYS_PER_SLOT
         for (inj in player.injuries) {
-          val remaining = inj.daysRemaining - DAYS_PER_SLOT
+          val remaining = inj.daysRemaining - healRate
           if (remaining <= MonthSimulator.EPSILON) {
             recovered.add(inj.name)
           } else {
@@ -538,24 +546,54 @@ class ProCareerEngine(
 
       when (slot.type) {
         SlotActivityType.FRIENDS -> {
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  energy = (player.energy - 2).coerceIn(0, 100),
-                  happiness = (player.happiness + 6).coerceIn(0, 100),
-                ),
-              proCareer =
-                pro.copy(
-                  activeWeekRun =
-                    run.copy(
-                      nextSlotIndex = run.nextSlotIndex + 1,
-                      stepCounter = run.stepCounter + 1,
-                      monthFriendsSlots = run.monthFriendsSlots + 1,
-                    ),
-                ),
+          val afterFriends =
+            RelationshipsEngine.applyFriendsSlot(
+              currentSave.copy(
+                savedAtIso = savedAtIso,
+                player =
+                  player.copy(
+                    energy = (player.energy - 2).coerceIn(0, 100),
+                    happiness = (player.happiness + 6).coerceIn(0, 100),
+                  ),
+                proCareer =
+                  pro.copy(
+                    activeWeekRun =
+                      run.copy(
+                        nextSlotIndex = run.nextSlotIndex + 1,
+                        stepCounter = run.stepCounter + 1,
+                        monthFriendsSlots = run.monthFriendsSlots + 1,
+                      ),
+                  ),
+              )
             )
+          currentSave = afterFriends.copy(
+            relationships = afterFriends.relationships.copy(proMonthHadFriends = true)
+          )
+        }
+        SlotActivityType.SPEND_TIME -> {
+          val targetId = slot.targetPersonId
+          val nextSpent =
+            if (targetId != null) (currentSave.relationships.proMonthSpentTimeIds + targetId).distinct()
+            else currentSave.relationships.proMonthSpentTimeIds
+          val afterSpend =
+            RelationshipsEngine.applySpendTime(
+              currentSave.copy(
+                savedAtIso = savedAtIso,
+                player = player.copy(energy = (player.energy - SPEND_TIME_ENERGY_COST).coerceIn(0, 100)),
+                proCareer =
+                  pro.copy(
+                    activeWeekRun =
+                      run.copy(
+                        nextSlotIndex = run.nextSlotIndex + 1,
+                        stepCounter = run.stepCounter + 1,
+                      ),
+                  ),
+              ),
+              targetPersonId = targetId,
+            )
+          currentSave = afterSpend.copy(
+            relationships = afterSpend.relationships.copy(proMonthSpentTimeIds = nextSpent)
+          )
         }
         SlotActivityType.TRAIN -> {
           val group = slot.group!!
@@ -572,6 +610,8 @@ class ProCareerEngine(
           val placeTier =
             if (activeClub != null) activeClub.tier.toAcademyTier() else AcademyTier.NONE
 
+          val mentorMult =
+            if (group == AttributeGroup.MENTALITY && currentSave.relationships.mentor?.status == BondStatus.CLOSE) 1.10 else 1.0
           var updatedAttrs = player.attributes
           for (key in AttributeKey.entries.filter { it.group == group }) {
             val cur = updatedAttrs.valueOf(key) ?: continue
@@ -587,7 +627,7 @@ class ProCareerEngine(
                 hasSkillBoost = key in boosted,
                 energyBand = energyBand,
                 specialisedGroup = pro.specialisedGroup,
-              ) * happinessMult
+              ) * happinessMult * mentorMult * ShopEngine.trainYourselfMultiplier(currentSave, group)
             updatedAttrs = updatedAttrs.withAttribute(key, MonthSimulator.applyPositiveProgress(cur, gain))
           }
 
@@ -694,19 +734,24 @@ class ProCareerEngine(
         SlotActivityType.JOB,
         SlotActivityType.STREET_MATCH -> {
           // Pro mode omits Study, Job, and Street Match; any unexpected legacy slot counts as Rest.
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  energy = (player.energy + REST_ENERGY_RESTORE).coerceIn(0, 100),
-                  happiness = (player.happiness + 2).coerceIn(0, 100),
-                ),
-              proCareer =
-                pro.copy(
-                  activeWeekRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),
-                ),
+          val afterRest =
+            RelationshipsEngine.applyRestSlot(
+              currentSave.copy(
+                savedAtIso = savedAtIso,
+                player =
+                  player.copy(
+                    energy = (player.energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(currentSave)).coerceIn(0, 100),
+                    happiness = (player.happiness + 2).coerceIn(0, 100),
+                  ),
+                proCareer =
+                  pro.copy(
+                    activeWeekRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),
+                  ),
+              )
             )
+          currentSave = afterRest.copy(
+            relationships = afterRest.relationships.copy(proMonthHadRest = true)
+          )
         }
       }
     }
@@ -898,16 +943,24 @@ class ProCareerEngine(
     val rng = Random(run.seed xor 0x2545F4914F6CDD1DUL.toLong())
 
     // Wages: weekly = monthlyWage / 4 (Aug-May), off-season = monthlyWage (June/July). 0 if free agent.
-    val wageEarned =
+    // Signed agent takes 5% of wages.
+    val grossWage =
       when {
         pro.isFreeAgent -> 0L
         run.isOffSeason -> pro.monthlyWage
         else -> pro.monthlyWage / 4L
       }
+    val agentCut = if (save.relationships.agent != null) (grossWage * 5L) / 100L else 0L
+    val wageEarned = (grossWage - agentCut).coerceAtLeast(0L)
     val nextMoney = (player.money + wageEarned).coerceAtLeast(0L)
 
-    // Happiness decay: -0.75/week (carry) in Aug-May, -3/month in off-season.
-    val decayAmount = if (run.isOffSeason) 3.0 else 0.75
+    // Happiness decay: -0.75/week (carry) in Aug-May, -3/month in off-season (-2 if Family Close).
+    val decayAmount =
+      if (run.isOffSeason) {
+        if (save.relationships.familyStatus == BondStatus.CLOSE) 2.0 else 3.0
+      } else {
+        if (save.relationships.familyStatus == BondStatus.CLOSE) 0.5 else 0.75
+      }
     val totalHap = player.happiness + pro.happinessFractionCarry - decayAmount
     val wholeHap = floor(totalHap).toInt().coerceIn(0, 100)
     val nextHapCarry = if (wholeHap <= 0 || wholeHap >= 100) 0.0 else (totalHap - wholeHap)
@@ -1090,7 +1143,9 @@ class ProCareerEngine(
             nextRenewalYear = pro.contractEndYear
             if (nextTrust >= 45) {
               val years = rng.nextInt(2, 5)
-              val wage = Stage7Engine.proMonthlyWage(contractClub)
+              val baseWage = Stage7Engine.proMonthlyWage(contractClub)
+              val agentBonus = RelationshipsEngine.agentWageBonusFraction(save)
+              val wage = (baseWage * (1.0 + agentBonus)).toLong()
               messages.add(
                 0,
                 ProMessage(
@@ -1301,6 +1356,13 @@ class ProCareerEngine(
         tally = save.monthTally,
       )
 
+    val (nextShopState, bootNotices) =
+      if (advancesMonth) ShopEngine.advanceMonthBootsWear(save.shopState)
+      else save.shopState to emptyList()
+    val finalReport =
+      if (careerDoneAt23) null
+      else report.copy(stage7Notices = report.stage7Notices + bootNotices)
+
     val baseSave =
       save.copy(
         schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
@@ -1311,20 +1373,75 @@ class ProCareerEngine(
         coachTrust = nextTrust,
         recentMatchRatings = nextRecentRatings,
         daysSinceLastMatch = nextDaysSinceMatch,
-        lastMonthReport = if (careerDoneAt23) null else report,
+        lastMonthReport = finalReport,
         showingMonthReport = !careerDoneAt23,
         proCareer = updatedPro,
+        shopState = nextShopState,
       ).let { closed ->
         // A week run only closes the month (and maybe the season) when the calendar month changes.
         if (!advancesMonth) {
           closed
         } else {
           val month = run.startDate.split('-')[1].toInt()
+          val monthKey = run.startDate.take(7)
+          val relHandled =
+            if (closed.relationships.proLastDecayMonthKey != monthKey) {
+              val (afterRel, relNotices) =
+                RelationshipsEngine.applyMonthlyDecayAndChecks(
+                  save = closed,
+                  hadRest = closed.relationships.proMonthHadRest,
+                  hadFriends = closed.relationships.proMonthHadFriends,
+                  spentTimeIds = closed.relationships.proMonthSpentTimeIds.toSet(),
+                  lastMonthForm = closed.currentForm,
+                  keyAttributeAverage = 0.0,
+                  clubLevelNeeded = 99.0,
+                  rng = rng,
+                )
+              afterRel.copy(
+                relationships =
+                  afterRel.relationships.copy(
+                    proMonthHadRest = false,
+                    proMonthHadFriends = false,
+                    proMonthSpentTimeIds = emptyList(),
+                    proLastDecayMonthKey = monthKey,
+                  ),
+                lastMonthReport = afterRel.lastMonthReport?.copy(stage7Notices = afterRel.lastMonthReport.stage7Notices + relNotices),
+              )
+            } else {
+              closed
+            }
+          val (withSponsor, sponsorEarned) = InboxEngine.payMonthlySponsor(relHandled)
+          val sponsorNotices =
+            if (sponsorEarned > 0L) listOf("Sponsor deal paid R$sponsorEarned.") else emptyList()
+          val lastSummary = matchSummaries.lastOrNull()
+          val teamNewsLine =
+            if (!lastSummary.isNullOrBlank() && nextActiveClubId != null) {
+              val clubName = getClubById(save, nextActiveClubId)?.name ?: "Club"
+              val normalized = lastSummary.trimEnd('.')
+              when {
+                normalized.contains(clubName) -> "$normalized."
+                else -> "$clubName: $normalized."
+              }
+            } else {
+              null
+            }
+          val withInbox =
+            InboxEngine.generateMonthlyMessages(
+              save = withSponsor.copy(
+                lastMonthReport = withSponsor.lastMonthReport?.copy(
+                  stage7Notices = withSponsor.lastMonthReport.stage7Notices + sponsorNotices,
+                  moneyDelta = (withSponsor.lastMonthReport.moneyDelta) + sponsorEarned,
+                )
+              ),
+              teamNewsLine = teamNewsLine,
+              recoveredInjuryNames = run.recoveredInjuryNames,
+              rng = rng,
+            )
           if (month != SeasonAwards.SEASON_END_MONTH) {
-            closed.copy(monthTally = PlayerTally())
+            withInbox.copy(monthTally = PlayerTally())
           } else {
             val (archived, record) =
-              SeasonAwards.closeSeason(closed, run.startDate.substringBefore('-').toInt(), "Senior football", isPro = true)
+              SeasonAwards.closeSeason(withInbox, run.startDate.substringBefore('-').toInt(), "Senior football", isPro = true)
             archived.copy(monthTally = PlayerTally(), lastMonthReport = archived.lastMonthReport?.copy(season = record))
           }
         }

@@ -170,20 +170,21 @@ private fun TrophyCard(
   modifier: Modifier = Modifier,
 ) {
   val isTrophy = entry.kind == TrophyKind.TROPHY
-  val badgeBg = if (isTrophy) TealContainer else NavySurfaceElevated
-  val badgeFg = if (isTrophy) TealOnContainer else TextSecondary
-  val badgeBorder = if (isTrophy) TealPrimary else NavyOutline
+  val isAward = entry.kind == TrophyKind.AWARD
+  val badgeBg = if (isTrophy || isAward) TealContainer else NavySurfaceElevated
+  val badgeFg = if (isTrophy || isAward) TealOnContainer else TextSecondary
+  val badgeBorder = if (isTrophy || isAward) TealPrimary else NavyOutline
   val badgeText =
-    if (isTrophy) {
-      stringResource(id = R.string.label_trophy_champion)
-    } else {
-      stringResource(id = R.string.label_trophy_runner_up)
+    when (entry.kind) {
+      TrophyKind.TROPHY -> stringResource(id = R.string.label_trophy_champion)
+      TrophyKind.MEDAL -> stringResource(id = R.string.label_trophy_runner_up)
+      TrophyKind.AWARD -> stringResource(id = R.string.label_trophy_award)
     }
 
   Surface(
     shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, if (isTrophy) NavyOutline else NavyOutlineSubtle),
+    border = BorderStroke(1.dp, if (isTrophy || isAward) NavyOutline else NavyOutlineSubtle),
     modifier = modifier.fillMaxWidth(),
   ) {
     Row(
@@ -194,14 +195,14 @@ private fun TrophyCard(
       Surface(
         shape = MaterialTheme.shapes.medium,
         color = NavySurfaceElevated,
-        border = BorderStroke(1.dp, if (isTrophy) TealContainer else NavyOutline),
+        border = BorderStroke(1.dp, if (isTrophy || isAward) TealContainer else NavyOutline),
         modifier = Modifier.size(54.dp),
       ) {
         Box(contentAlignment = Alignment.Center) {
-          if (isTrophy) {
-            TrophyCupIcon(modifier = Modifier.size(34.dp))
-          } else {
-            RunnerUpMedalIcon(modifier = Modifier.size(34.dp))
+          when (entry.kind) {
+            TrophyKind.TROPHY -> TrophyCupIcon(modifier = Modifier.size(34.dp))
+            TrophyKind.MEDAL -> RunnerUpMedalIcon(modifier = Modifier.size(34.dp))
+            TrophyKind.AWARD -> IndividualAwardStarIcon(modifier = Modifier.size(32.dp))
           }
         }
       }
@@ -216,7 +217,7 @@ private fun TrophyCard(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text(
-            text = entry.tournamentName,
+            text = if (isAward && !entry.awardLabel.isNullOrBlank()) entry.awardLabel else entry.tournamentName,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f).padding(end = 8.dp),
@@ -233,6 +234,14 @@ private fun TrophyCard(
               modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             )
           }
+        }
+
+        if (isAward && !entry.awardLabel.isNullOrBlank()) {
+          Text(
+            text = entry.tournamentName,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+            color = TealPrimary,
+          )
         }
 
         Text(
@@ -255,7 +264,7 @@ private fun TrophyCard(
               stringResource(id = R.string.label_trophy_avg_rating_none)
             },
           style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-          color = if (isTrophy) MaterialTheme.colorScheme.primary else TextSecondary,
+          color = if (isTrophy || isAward) MaterialTheme.colorScheme.primary else TextSecondary,
         )
       }
     }
@@ -389,5 +398,32 @@ fun RunnerUpMedalIcon(modifier: Modifier = Modifier) {
       center = center,
       style = Stroke(width = w * 0.04f),
     )
+  }
+}
+
+@Composable
+fun IndividualAwardStarIcon(modifier: Modifier = Modifier) {
+  val desc = stringResource(id = R.string.content_desc_award_star)
+  Canvas(
+    modifier =
+      modifier.semantics {
+        contentDescription = desc
+      },
+  ) {
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val outer = size.minDimension * 0.42f
+    val inner = outer * 0.45f
+    val path = Path()
+    for (i in 0 until 10) {
+      val r = if (i % 2 == 0) outer else inner
+      val angle = Math.toRadians((-90 + i * 36).toDouble())
+      val x = cx + (r * kotlin.math.cos(angle)).toFloat()
+      val y = cy + (r * kotlin.math.sin(angle)).toFloat()
+      if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    drawPath(path = path, color = TealPrimary)
+    drawPath(path = path, color = TealContainer, style = Stroke(width = size.minDimension * 0.05f, join = StrokeJoin.Round))
   }
 }

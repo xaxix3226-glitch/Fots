@@ -416,7 +416,7 @@ class Stage7Test {
     val offer = ClubOffer("off_1", "rsa_table_bay_fc", "Table Bay FC", "south_africa", ClubTier.A, false)
     val (_, nonJuneErr) = s7.acceptAcademyOffer(lowTrust.copy(player = lowTrust.player.copy(gameDate = "2027-07-01")), offer, "2027-07-01T00:00:00Z")
     assertNotNull(nonJuneErr)
-    val (switched, juneErr) = s7.acceptAcademyOffer(lowTrust.copy(player = lowTrust.player.copy(reputation = 50)), offer, "2027-06-01T00:00:00Z")
+    val (switched, juneErr) = s7.acceptAcademyOffer(lowTrust.copy(player = lowTrust.player.copy(reputation = 50)), offer, "2027-06-01T00:00:00Z", rng = Random(42))
     assertNull(juneErr)
     assertEquals("rsa_table_bay_fc", switched!!.clubId)
     assertEquals(50, switched.coachTrust) // 40 + 50/5
@@ -489,7 +489,31 @@ class Stage7Test {
     val engine = MatchEngine(assets.moments, assets.tournaments.commentary, assets.skills, assets.injuries)
     val s7 = Stage7Engine(assets.clubs, assets.archetypes, assets.skills)
     val coord = Stage6MonthCoordinator(assets.skills, assets.injuries, assets.comments, assets.jobs, assets.tournaments, engine, s7)
-    val save =
+
+    // In June (break month), academy stays on the monthly planner and skips training -> trust drops.
+    val juneSave =
+      SaveGame(
+        savedAtIso = "2027-06-01T00:00:00Z",
+        player = player(age = 12, gameDate = "2027-06-01", tier = AcademyTier.HIGH, attrVal = 4, energy = 100),
+        clubId = "rsa_table_bay_fc",
+        coachTrust = 50,
+        lastClubAgeGroup = AgeGroup.U13,
+      )
+    var juneCur = coord.startOrResumeMonth(juneSave, "2027-06-01T00:00:00Z", seed = 77L)
+    while (juneCur.activeMonthRun != null) {
+      val run = juneCur.activeMonthRun!!
+      if (run.pendingMatch != null) {
+        val doneMatch = engine.simRest(juneCur.player, run.pendingMatch!!, juneCur.currentForm)
+        juneCur = coord.acknowledgePendingMatchAndContinue(juneCur.copy(activeMonthRun = run.copy(pendingMatch = doneMatch)), "2027-06-01T00:00:00Z")
+      } else {
+        break
+      }
+    }
+    assertTrue(juneCur.showingMonthReport)
+    assertTrue(juneCur.lastMonthReport!!.stage7Notices.any { it.contains("skipped training") })
+
+    // In January (Aug–May academy weekly mode), 4 weeks play through with Tue/Thu team focus and 3 Jan league fixtures.
+    val janSave =
       SaveGame(
         savedAtIso = "2027-01-01T00:00:00Z",
         player = player(age = 12, gameDate = "2027-01-01", tier = AcademyTier.HIGH, attrVal = 4, energy = 100),
@@ -497,22 +521,30 @@ class Stage7Test {
         coachTrust = 50,
         lastClubAgeGroup = AgeGroup.U13,
       )
-    val pausedOrDone = coord.startOrResumeMonth(save, "2027-01-01T00:00:00Z", seed = 77L)
-    var cur = pausedOrDone
-    while (cur.activeMonthRun != null) {
-      val run = cur.activeMonthRun!!
-      if (run.pendingMatch != null) {
-        val doneMatch = engine.simRest(cur.player, run.pendingMatch!!, cur.currentForm)
-        cur = coord.acknowledgePendingMatchAndContinue(cur.copy(activeMonthRun = run.copy(pendingMatch = doneMatch)), "2027-01-01T00:00:00Z")
-      } else {
-        break
-      }
+    var cur = janSave
+    var guard = 0
+    while (!cur.showingMonthReport && guard++ < 25) {
+      val wRun = cur.activeAcademyWeekRun
+      cur =
+        when {
+          wRun?.pendingMatch != null -> {
+            val doneMatch = engine.simRest(cur.player, wRun.pendingMatch!!, cur.currentForm)
+            coord.acknowledgePendingMatchAndContinue(
+              cur.copy(activeAcademyWeekRun = wRun.copy(pendingMatch = doneMatch)),
+              "2027-01-01T00:00:00Z",
+            )
+          }
+          wRun?.pendingChallenge != null ->
+            coord.acknowledgePendingChallengeAndContinue(cur, "2027-01-01T00:00:00Z")
+          else ->
+            coord.startOrResumeMonth(cur, "2027-01-01T00:00:00Z", seed = 77L + guard)
+        }
     }
     assertTrue(cur.showingMonthReport)
     assertNotNull(cur.lastMonthReport)
-    assertTrue(cur.lastMonthReport!!.leagueMatchSummaries.size == 4)
-    assertTrue(cur.lastMonthReport!!.stage7Notices.any { it.contains("skipped training") })
-    // Passing attribute should have received progress from the 2 free MID academy slots
+    assertEquals(3, cur.lastMonthReport!!.leagueMatchSummaries.size)
+    // MID Tuesday focus is always Passing & Set Pieces -> passing progressed or grew.
     assertTrue(cur.player.attributes.passingAndSetPieces.passing.progress > 0.0 || cur.player.attributes.passingAndSetPieces.passing.value > 4)
+    assertTrue("Expected coach trust gain from full weekly attendance", cur.coachTrust > 50)
   }
 }

@@ -482,7 +482,6 @@ class Prompt14Test {
     assertTrue("Expected Valid save, got $loaded", loaded is SaveLoadResult.Valid)
     val save = (loaded as SaveLoadResult.Valid).save
     assertEquals(CURRENT_SAVE_SCHEMA_VERSION, save.schemaVersion)
-    assertEquals(13, save.schemaVersion)
     assertEquals(3, save.totalTrophiesWon)
     assertTrue("Legacy wins must never invent TrophyEntry rows", save.trophies.isEmpty())
   }

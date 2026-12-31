@@ -6,6 +6,7 @@ data class Injury(
   val severity: InjurySeverity,
   val daysRemaining: Int,
   val recurrenceCount: Int,
+  val physioUsed: Boolean = false,
 ) {
   init {
     require(id.isNotBlank()) { "Injury id must not be blank" }

@@ -81,7 +81,7 @@ fun SkillRevealScreen(
   onFinished: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  BackHandler(onBack = onFinished)
+  BackHandler(onBack = {})
 
   val player = save.player
   val savedSkills =

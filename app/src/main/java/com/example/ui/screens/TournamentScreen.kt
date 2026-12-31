@@ -48,6 +48,14 @@ import com.example.ui.theme.NavyOutline
 import com.example.ui.theme.NavyOutlineSubtle
 import com.example.ui.theme.RoseErrorBorder
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.example.ui.theme.TealPrimary
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TournamentScreen(
@@ -59,12 +67,14 @@ fun TournamentScreen(
   onSneakIntoOffer: (TournamentOffer) -> Unit,
   onSelectDayMode: (TournamentDayMode) -> Unit,
   onLeaveFinishedTournament: () -> Unit,
+  onHistoryClicked: () -> Unit = {},
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBack)
 
   val active = save.activeTournament
+  var showAwardsDialog by remember { mutableStateOf(false) }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -88,6 +98,21 @@ fun TournamentScreen(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = stringResource(id = R.string.action_back),
               tint = MaterialTheme.colorScheme.onBackground,
+            )
+          }
+        },
+        actions = {
+          OutlinedButton(
+            onClick = onHistoryClicked,
+            shape = MaterialTheme.shapes.small,
+            border = BorderStroke(1.dp, NavyOutline),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TealPrimary),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(end = 8.dp).heightIn(min = 48.dp).testTag("tournaments_history_button"),
+          ) {
+            Text(
+              text = stringResource(id = R.string.action_history),
+              style = MaterialTheme.typography.labelLarge,
             )
           }
         },
@@ -267,6 +292,42 @@ fun TournamentScreen(
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               }
+              if (active.finished && active.championName.isNotBlank()) {
+                Text(
+                  text = "Champion: ${active.championName}",
+                  style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                  color = TealPrimary,
+                )
+                if (active.finalScore.isNotBlank()) {
+                  Text(
+                    text = "Final: ${active.finalScore}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+              if (active.finished && active.finalAwards.isNotEmpty()) {
+                active.finalAwards.forEach { (cat, winner) ->
+                  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(cat, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(winner, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
+                  }
+                }
+              }
+              if (active.finalAwardStandings.isNotEmpty()) {
+                OutlinedButton(
+                  onClick = { showAwardsDialog = true },
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, TealPrimary),
+                  colors = ButtonDefaults.outlinedButtonColors(contentColor = TealPrimary),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("tournament_awards_race_button"),
+                ) {
+                  Text(
+                    text = stringResource(id = R.string.action_awards_race),
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                }
+              }
               if (!active.finished) {
                 TournamentDayMode.entries.forEach { mode ->
                   val energyLabel =
@@ -426,5 +487,13 @@ fun TournamentScreen(
         }
       }
     }
+  }
+
+  if (showAwardsDialog && active != null) {
+    AwardsRaceDialog(
+      title = "${active.name} · Awards",
+      standings = active.finalAwardStandings,
+      onDismiss = { showAwardsDialog = false },
+    )
   }
 }

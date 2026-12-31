@@ -25,12 +25,15 @@ enum class SlotActivityType(val displayName: String) {
   INFORMAL_CHALLENGE("Informal challenge"),
   STUDY("Study"),
   FRIENDS("Friends"),
+  SPEND_TIME("Spend time"),
   JOB("Job"),
 }
 
 data class PlanSlot(
   val type: SlotActivityType,
   val group: AttributeGroup? = null,
+  val targetPersonId: String? = null,
+  val targetPersonName: String? = null,
 ) {
   init {
     if (type == SlotActivityType.TRAIN) {
@@ -41,7 +44,12 @@ data class PlanSlot(
   }
 
   val displayLabel: String
-    get() = if (type == SlotActivityType.TRAIN) group!!.displayName else type.displayName
+    get() =
+      when {
+        type == SlotActivityType.TRAIN -> group!!.displayName
+        type == SlotActivityType.SPEND_TIME && !targetPersonName.isNullOrBlank() -> "Time: $targetPersonName"
+        else -> type.displayName
+      }
 
   companion object {
     val REST = PlanSlot(SlotActivityType.REST)
@@ -52,6 +60,8 @@ data class PlanSlot(
     val JOB = PlanSlot(SlotActivityType.JOB)
 
     fun train(group: AttributeGroup): PlanSlot = PlanSlot(SlotActivityType.TRAIN, group)
+    fun spendTime(personId: String, personName: String): PlanSlot =
+      PlanSlot(SlotActivityType.SPEND_TIME, group = null, targetPersonId = personId, targetPersonName = personName)
   }
 }
 

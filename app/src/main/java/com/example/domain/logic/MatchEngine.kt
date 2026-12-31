@@ -66,6 +66,7 @@ class MatchEngine(
     opponentName: String? = null,
     teamStrengthOverride: Int? = null,
     opponentStrengthOverride: Int? = null,
+    bootsSuccessModifier: Int = 0,
   ): ActiveMatchState {
     val rng = Random(seed)
     val metaRng = Random(seed xor 0x4E414D45L)
@@ -148,6 +149,7 @@ class MatchEngine(
       finished = false,
       bigMomentSuccesses = 0,
       scenarioSuccessModifier = scenarioSuccessModifier,
+      bootsSuccessModifier = bootsSuccessModifier,
       phase = MatchPhase.PRE_MATCH,
       displayMinute = 0,
       competitionName = resolvedCompetition,
@@ -421,6 +423,7 @@ class MatchEngine(
         modeOffset +
         bigGameBonus +
         state.scenarioSuccessModifier +
+        state.bootsSuccessModifier +
         halfTimeMod -
         (if (state.energyBandAtStart == EnergyBand.RED) TIRED_PENALTY else 0)
     return raw.coerceIn(5, 95)

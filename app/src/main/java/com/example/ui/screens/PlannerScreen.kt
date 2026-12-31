@@ -55,6 +55,7 @@ import com.example.domain.model.Position
 import com.example.domain.model.SCHOOL_END_AGE
 import com.example.domain.model.SlotActivityType
 import com.example.domain.model.TrainingIntensity
+import com.example.domain.model.RelationshipPerson
 import com.example.ui.theme.NavyOutlineSubtle
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,12 +71,14 @@ fun PlannerScreen(
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
   isProMode: Boolean = false,
+  availablePeople: List<RelationshipPerson> = emptyList(),
 ) {
   BackHandler(onBack = onBack)
 
   val eligibleGroups =
     remember(position) { MonthSimulator.eligibleGroupsFor(position.isGoalkeeper) }
   var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
+  var pickingSpendTimeSlotIndex by remember { mutableStateOf<Int?>(null) }
   var editingIntensityGroup by remember { mutableStateOf<AttributeGroup?>(null) }
   var showSpecialiseDialog by remember { mutableStateOf(false) }
   var intensitiesExpanded by remember { mutableStateOf(false) }
@@ -371,6 +374,19 @@ fun PlannerScreen(
               testTag = "slot_option_friends",
             )
           }
+          if (availablePeople.isNotEmpty()) {
+            item {
+              ChooserOptionRow(
+                label = "${SlotActivityType.SPEND_TIME.displayName} (2 energy)",
+                isSelected = currentSelection.type == SlotActivityType.SPEND_TIME,
+                onClick = {
+                  pickingSpendTimeSlotIndex = slotIdx
+                  editingSlotIndex = null
+                },
+                testTag = "slot_option_spend_time",
+              )
+            }
+          }
           items(eligibleGroups, key = { it.name }) { group ->
             val trainSlot = PlanSlot.train(group)
             ChooserOptionRow(
@@ -387,6 +403,48 @@ fun PlannerScreen(
       },
       confirmButton = {
         TextButton(onClick = { editingSlotIndex = null }) {
+          Text(
+            text = stringResource(id = R.string.action_cancel),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      },
+    )
+  }
+
+  // Spend time person chooser dialog (youth & pro)
+  pickingSpendTimeSlotIndex?.let { slotIdx ->
+    val currentSelection = plan.slots[slotIdx]
+    AlertDialog(
+      onDismissRequest = { pickingSpendTimeSlotIndex = null },
+      containerColor = MaterialTheme.colorScheme.surface,
+      title = {
+        Text(
+          text = stringResource(id = R.string.dialog_spend_time_title),
+          style = MaterialTheme.typography.titleLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+      },
+      text = {
+        LazyColumn {
+          items(availablePeople, key = { it.id }) { person ->
+            val label =
+              if (person.isFamily) "${person.name} · ${person.status.label} (${person.bond})"
+              else "${person.name} (${person.roleLabel}) · ${person.status.label}"
+            ChooserOptionRow(
+              label = label,
+              isSelected = currentSelection.type == SlotActivityType.SPEND_TIME && currentSelection.targetPersonId == person.id,
+              onClick = {
+                onSlotChanged(slotIdx, PlanSlot.spendTime(person.id, person.name))
+                pickingSpendTimeSlotIndex = null
+              },
+              testTag = "spend_time_person_${person.id}",
+            )
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(onClick = { pickingSpendTimeSlotIndex = null }) {
           Text(
             text = stringResource(id = R.string.action_cancel),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

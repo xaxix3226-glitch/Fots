@@ -458,3 +458,112 @@ Supported nations (12):
   - `CURRENT_SAVE_SCHEMA_VERSION = 13` with `MigrationV12ToV13` adding `trophies = []` and preserving `totalTrophiesWon` without inventing entries.
   - `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`100/100`** (`DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Prompt12Test` 8, `Stage6Test` 8, `Stage8Test` 8, `Prompt11Test` 7, `Prompt9And10Test` 7, `Prompt13Test` 6, `Prompt14Test` 6, `PlayerGeneratorTest` 4, `ExampleRobolectricTest` 3, `StartingWheelTest` 3, `MomentGeneratorTest` 2, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
   - **Could not test:** Live emulator/on-device visual rendering, layout, custom Cup/Medal Canvas icons, and tap flows across `CareerScreen`, `TrophyCabinetScreen`, and `TournamentScreen` sneak-in UI (no Android Emulator or ADB available in this container).
+
+### Prompts 15–17 Update — Academy League Hub, Tournament History, Rivals & Individual Awards (Completed)
+- **Academy League Hub (Prompt 15 — `LeagueAndRivalsEngine`, `Stage6MonthCoordinator`, `LeagueScreen`):**
+  - 6-club league per nation: player's club (including `HOME_TEAM` clubs) + 5 other active clubs from the same nation (same tier first, then nearest tiers).
+  - Circle-method round-robin schedule across 4 cycles: **20 matches per club**, **4 per month**, **2 home and 2 away per opponent**, **60 total fixtures**. Active seasons run **Jan–May** and **Jul–Nov** with **no league matches in June or December** (June reviews stay).
+  - Replaces the old random academy match schedule. When injured, rested, or unselected, the player's team still plays and other league ties resolve without fabricating user stats.
+  - Club switches, academy release, and signing a pro contract clear active `leagueSeason` (keeping `lastCompletedLeagueSeason`).
+  - `LeagueScreen` (from `"League"` button on `CareerScreen`, hidden for clubless or pro players) renders one tab at a time: **Table** (P/W/D/L/GF/GA/GD/Pts 3/1/0, last 5, sorted by points DESC, GD DESC, GF DESC, name ASC, user club highlighted), **Fixtures** (grouped by month; tap played match for scorers, assists & ratings), **Stats** (top 10 scorers, assisters, avg ratings 5+ matches, tackles, saves, clean sheets; tap player for season card), **My stats** (apps, starts, goals, assists, tackles, saves, rating, form), plus **Awards race** button.
+- **Tournament History (Prompt 16 — `TournamentHistoryScreen`):**
+  - Saves each entered tournament when it ends for the player: name, month/year, age, team, final position (`Winner`, `Runner-up`, or knockout round), entry fee, prize, every match/score including shootouts, and player stats.
+  - If knocked out or withdrawn injured, remaining rounds simulate automatically so a champion, final score, award winners, and top 5 scorers/assisters are always recorded.
+  - `TournamentHistoryScreen` (from `"History"` button on `TournamentScreen`) shows a summary line (`played`, `won`, `runners-up`, `goals`, `assists`), newest-first list, and hidden-until-tapped 4-tab details (`Results`, `My team`, `Top`, `My stats`) plus **Awards race**.
+  - Never invents legacy history. Keeps at most **100** detailed records, dropping oldest details while preserving `tournamentHistoryTotals` and trophies.
+- **Simulated Rivals & Individual Awards (Prompt 17 — `Stage15Models.kt`, `AwardsRaceDialog`):**
+  - Named 11-player squads (`GK, CB, CB, LB, RB, CDM, CM, CAM, LM, RM, ST`) at the player's age with strength `teamLevel -2..+3` drawn from the 16×16 prompt first/last name lists (including multi-word surname `De Vries`).
+  - Every league and tournament match produces scorers, assists, tackles, saves, and ratings with exact goal totals (`homeScorers.size == homeGoals`, `awayScorers.size == awayGoals`). Results and rivals persist deterministically and never reroll.
+  - Replaces fixed targets (including Prompt 14's `7.5` rule). **Tournament awards** (min `2` matches): `Golden Boot`, `Playmaker`, `Golden Glove` (GK saves), `Best Defender` (DEF tackles), `Player of the Tournament`. **Season awards** (min `10` matches): `Top Scorer`, `Top Assists`, `Golden Glove`, `Player of the Season`, and `Young Player` (pro `<21`). Ties break by fewer matches played, then higher average rating, then name ASC.
+  - `"Awards race"` dialog shows the top 5 per category with user rows highlighted in teal; user-won awards are added to the trophy cabinet as `TrophyKind.AWARD` with a teal star icon.
+- **Save Migration & Verification:**
+  - `CURRENT_SAVE_SCHEMA_VERSION = 14` with `MigrationV13ToV14` adding `leagueSeason = null`, `lastCompletedLeagueSeason = null`, `tournamentHistory = []`, and zeroed `tournamentHistoryTotals`. Uses `StatEntry` instead of `kotlin.Pair` for Moshi codegen compatibility.
+  - `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`106/106`** (0 skipped, 0 failures, 0 errors), including `Prompt15To17Test` covering 6-club schedule/2H2A/no break months, rival name lists, table math/goal totals/no rerolls, awards min matches/tie-breakers, knockout remaining-round simulation/100-record cap, and `v13 -> v14` migration + Moshi round-trip.
+  - **Could not test:** Live emulator/on-device rendering, scrolling, tablet frame rate on a 4 GB device, horizontal table scroll feel, and tap flows across `LeagueScreen`, `TournamentHistoryScreen`, `AwardsRaceDialog`, and `TrophyCabinetScreen` (no Android Emulator or ADB available in this container).
+
+### Reconciliation Update — Reconnect Prompts 15–17 with Tally/Season History (Completed, `schemaVersion = 15`)
+- Reconnected Prompt 15–17 (`leagueSeason`, `lastCompletedLeagueSeason`, `tournamentHistory`, `tournamentHistoryTotals`, `LeagueAndRivalsEngine`, awards & history caps) while keeping the newer `monthTally`, `seasonTally`, `careerTally`, and `seasonHistory` changes intact.
+- `MigrationV14ToV15` idempotently upgrades both older save layouts (`v13` with tallies and `v14` with Prompt 15–17 league/history) without deleting saves or inventing past results.
+- Verified with `compile_applet` and `./gradlew :app:testDebugUnitTest` (including dual-layout migration tests in `Prompt15To17Test`).
+
+### Prompt 21 Update — Relationships (Completed, `schemaVersion = 16`)
+- **Confirmed User Answers Recorded:**
+  1. Relatives show by role only (`Mom`, `Dad`, `Granny`, `Grandpa`, `Aunt`, `Uncle`, `Guardian`). Family, friends, and youth head coach start at `60`; new club coaches/teammates start at `50`; best friend persists and keeps bond across club switches.
+  2. `Spend time` is a planner slot: one person per slot, `2` energy, available in both youth and pro (`+6` bond).
+  3. Monthly decay applies in pro too: family `-1` without a `Rest` slot or `Spend time` with family; friends `-2` without a `Friends` slot or `Spend time`; partner `-3` without a `Friends` slot or `Spend time` (leaves below `15`).
+  4. Under-18 family block on club switch/transfer (`5%` Close, `15%` Good/Neutral, `50%` Strained) removes **that offer only**; other offers can arrive next window.
+  5. Head coach (from age `15`) gives first-team training (`+5%` gains) and bench flavor from `16` at `50+`, with **no senior appearance before pro**. Signing pro for his club transfers his bond to manager trust (`coachTrust`); signing for another club uses `50` (legacy/no-head-coach saves preserve existing `coachTrust`).
+- **People, Effects & Screen (`RelationshipModels.kt`, `RelationshipsEngine.kt`, `RelationshipsScreen.kt`):**
+  - Family odds: Mom & Dad `55%`, one parent `25%` (`50/50`), Grandparent `10%` (`50/50`), Aunt or Uncle `8%` (`50/50`), Guardian `2%`.
+  - Named contacts drawn from Prompt 15's 16×16 first/last name lists. Bars: `70+` Close, `50–69` Good, `30–49` Neutral, `<30` Strained.
+  - Effects: Family avg Close slows happiness loss by `1`/mo, heals injuries `10%` faster, `10%`/mo chance they pay a tournament fee; Strained halves allowance and applies `-2` extra happiness/mo. Partner (`18+`, rep `20+`, `10%`/mo) gives `+2` happiness/mo when Close. Teammate mentor Close gives `+10%` mentality training gains. Agent signed takes `5%` wage cut and grants `+5%` offer bonus (`+10%` total when Close).
+  - `"Relationships"` button on `CareerScreen` (youth & pro) opens grouped list (bar + word; details on tap only). `Family: {summary}` appears on `AttributesScreen`.
+- **Save Migration & Verification:** `CURRENT_SAVE_SCHEMA_VERSION = 16` with `MigrationV15ToV16` (`familyRolled = false`, rolled once on load/new career). Unit tests in `Prompt21Test` cover odds, roles-only labels, starting bonds, best-friend persistence, `Spend time`, decay/breakup, family block removing only that offer, head coach rules, agent bonus stacking, and `v15 -> v16` migration.
+
+### Prompt 22 Update — Inbox (Completed, `schemaVersion = 17`)
+- **Confirmed User Answers Recorded:**
+  6. Paid sponsor formula is `round(2000 * (reputation / 40))` whole rand, `12` months, one at a time. Agents are **dismissible** from Inbox; signed agent (`+5%`) + Agent Close (`+5%`) stack to **`+10%`** max offer bonus (with `5%` wage cut).
+  7. Monthly non-offer cap is **6**, prioritised strictly: **doctor, fitness, coach, school, team news, then social**. Unanswered offers within `1` month of expiry pop up **once** before playing on with **`Accept`, `Decline`, or `Later`**.
+  8. Save schema bumped to `17` with `MigrationV16ToV17`.
+- **Screen & Engine (`InboxModels.kt`, `InboxEngine.kt`, `InboxScreen.kt`):**
+  - Single `"Inbox"` button with unread badge on `CareerScreen` for both youth and pro.
+  - Tabs: **Personal** (family, friends, partner, teammates, school report cards) and **Professional** (coaches, fitness, doctor, scouts, clubs, sponsors, agent, team news; no national call-ups). Newest first.
+  - Existing trial invites, academy offers, pro contract, loan, and transfer offers surface inside Inbox with their original rules and zero duplicates.
+  - Non-offers clear after `6` months; unanswered offers stay until expiry. Replies are saved permanently so nothing ever rerolls.
+  - Messages implemented verbatim: Family (`20%`/mo, school line `<18` only), Family Strained, Friend (`20%`/mo), Partner (`25%`/mo), Teammate extra session, School report cards, Academy coach selection, Head coach first notice (once), Fitness (`energy < 30`), Doctor (injury / cleared), Team news, Free boots sponsor (once, age `15+`, rep `30+`), Paid sponsor (`10%`/mo, age `18+`, rep `40+`, Negotiate `50% +20% / 40% same / 10% withdrawn`), and Pro Agent offer (`10%`/mo).
+- **Could not test (Prompts 21 & 22):** Live emulator/on-device visual rendering, tab switching, `Spend time` person picker modal, `RelationshipsScreen` expand/collapse animation, `InboxScreen` scroll performance on a `4 GB` RAM tablet, and hardware process-kill/resume (no Android Emulator or ADB available in this container).
+
+### Maintenance Update — BackHandler Safety, Save Mutex/Cache & Pro rivalLevel Tuning (Completed)
+- **BackHandler Audit & Safety Fixes:** Every screen except `StartScreen` already had a `BackHandler` (including `MonthReportScreen` calling `onContinue` and `TournamentHistoryScreen` closing detail view before leaving; open Compose dialogs intercept back via `onDismissRequest` first). Tightened three cases so back never skips or chooses an action:
+  - `SkillRevealScreen.kt`: changed `BackHandler(onBack = onFinished)` to `BackHandler(onBack = {})` so back does not skip the reveal animation.
+  - `ContractSummaryScreen.kt`: changed `BackHandler(onBack = primaryAction)` to `BackHandler(onBack = onBackToCareer)` so back does not trigger `Continue career` / mutate `introCompleted`.
+  - `OpportunitiesScreen.kt`: changed the Day 2 trial challenge `AlertDialog` `onDismissRequest` to `{}` so back does not auto-acknowledge the trial day.
+- **Save Repository Mutex & Valid-State Cache (`JsonFileSaveRepository.kt`):**
+  - Added a single FIFO `Mutex` (`ioMutex`) acquired **before** switching to `ioDispatcher` on both `loadSave()` and `writeSave(...)`, preserving atomic temp-file writes and damaged-save backups.
+  - Added in-memory `knownFileValid` caching (set `true` after a valid `loadSave()` or successful `writeSave()`, reset to `false` on non-valid loads or failed writes) so repeated writes skip re-parsing the old save when known valid, while still re-checking, requiring confirmation, and backing up damaged saves when unknown or after a failed write.
+  - Added `JsonFileSaveRepositoryTest.kt` (5 tests covering 40 rapid writes ending with the last loaded, unknown damaged-save confirmation/backup, cache-after-load, cache-after-write, and cache-reset-after-failed-write).
+- **Pro Career `rivalLevel` Tuning (`ProCareerEngine.kt`):**
+  - Changed `rivalLevel` from `clubLvl + matchRng.nextInt(-1, 3)` (`-1..+2`) to `clubLvl + matchRng.nextInt(1, 5)` (`+1..+4`).
+  - 100-career simulation (`Prompt13Test`): **`STARTER = 53`** (target `50–65` **met**), `ROTATION = 6`, `BACKUP = 30`, `YOUTH = 11`; highest levels `{15: 5, 12: 34, 11: 18, 8: 43}`; average `144.2` matches, `111.9` goals, `31` free-agency signings.
+- **Verification:** `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **21 suites, 133 tests, 0 failures, 0 errors, 0 skipped**.
+- **Could not test:** Live emulator/on-device hardware back-button presses and dialog dismissal order (no Android Emulator or ADB available in this container).
+
+### Academy League & Weekly Calendar Overhaul (Completed, `schemaVersion = 18`)
+- **Confirmed Design Rules:**
+  1. **Match Weeks & Intensity:** `4` weeks per month. Aug and May play league matches in **Weeks 1 and 3** (`2` each); Sep–Apr play in **Weeks 1–3** (`3` each) = **28 rounds** (`112` fixtures), **none** in June or July. `LIGHT` intensity (`0.7x` progress, `-5` energy, `0.0005` risk) runs in **Sep–Apr Week 3** (3rd consecutive match week); `HARD` intensity (`1.3x`, `-12` energy, `0.002` risk — double Normal) runs in free non-match weeks once past first August (`awaitingNextAugustLeague == false && hasReachedFirstAugust == true`); `NORMAL` intensity (`1.0x`, `-8` energy, `0.001` risk) runs in all other match weeks and pre-first-August / post-migration free weeks.
+  2. **Weekly Eligibility & Mid-Season Join:** Weekly calendar runs for **all academy players** (`clubId != null` including `HOME_TEAM`, `proCareer == null`, `signedProContract == null`) during Aug–May (`1..5, 8..12`). June (`6`), July (`7`), clubless (`NONE`), and Pro play stay unchanged. New careers (`2027-01-01`) join an Aug–May `(year - 1)/year` league mid-season with rounds `0..13` pre-simulated (`userStatLine = null`) and **14 remaining Jan–May games**.
+  3. **8-Team Division Pools:** Same `nationId` & division (`tier`, plus `midGroup` for England Tier B), excluding `legacy == true` clubs, padded deterministically with made-up academy clubs when `< 8`.
+  4. **Weekly Layout & Team Focus (`AcademyWeeklyEngine.kt`, `AcademyWeeklyModels.kt`):**
+     - Mon own day, Tue team training (**1st** position focus), Wed own day *(locked by `activeJobId` using job slot energy; monthly pay paid at Week 4)*, Thu team training (**alternates** 2nd focus on odd weeks / 3rd on even weeks), Fri rest (`+15` energy), Sat league match (`-14` energy) or free day, Sun own day. Max `100` energy; **no `+50` monthly top-up** in weekly Aug–May mode.
+     - Both team sessions healthy grant `coachTrust + 1`. Below `30` energy, the player can toggle sitting out team training before starting the week (`0` cost/progress, `coachTrust - 2`). Injured players miss training and matches while healing daily.
+     - Interactive own days (Mon, Wed, Sun): tap to choose **Rest** (`+15`), **Train yourself** (`-8`, Normal `1.0x`, `0.001` risk), **Study** (`0` energy, `< 18`), **Friends** (`0` energy, separate from Family), **Family** (`SPEND_TIME` for family relatives only, `0` energy), **Street match** (`-10`), or **Informal challenge** (`-6`). Defaults to `REST` and carries week-to-week; monthly events run once at Week 4.
+- **UI, Schema & Migration (`v17 -> v18`):**
+  - `SaveGame.schemaVersion = 18` (`AcademyWeeklyState`, `ActiveAcademyWeekRun`, `LeagueFixture.weekNumber`, `LeagueSeasonRecord.isMidSeasonJanJoin`).
+  - `MigrationV17ToV18`: clears any unfinished `leagueSeason` (`completed != true -> null`), preserves `lastCompletedLeagueSeason`, `seasonHistory`, and `trophies`, and sets `awaitingNextAugustLeague = true` for active non-August academies so the new 8-team Aug–May league starts next August.
+  - `CareerScreen.kt` adds `"Month YYYY · Week N of 4"` subtitle, hides `"Plan"` during weekly mode, shows `"Play week"` / `"Resume week"`, `AcademyWeeklyCalendarCard` (intensity badge, `<30` sit-out switch, 7-day preview showing only the chosen own-day activity until tapped), and `AcademyOwnDayPickerDialog`; `LeagueScreen.kt` sorts fixtures chronologically Aug–May by month and week number.
+- **Verification:** `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **22 suites, 138 tests, 0 failures, 0 errors, 0 skipped** (`AcademyOverhaulTest` 5 tests, `Prompt15To17Test` 8 tests, `Stage7Test` 10 tests, plus all existing suites).
+- **Could not test:** Live emulator/on-device rendering and interactive taps on Mon/Wed/Sun calendar rows, `AcademyOwnDayPickerDialog`, sit-out switch, and `"Play week"` flow (no Android Emulator or ADB available in this container).
+
+### Shop Feature (Completed, `schemaVersion = 19`)
+- **Access & UI (`ShopScreen.kt`, `CareerScreen.kt`):**
+  - `"Shop"` button added to `CareerScreen` (youth and pro).
+  - Opens `ShopScreen` in dark navy and teal (no orange, no pure black, no presets, no grids) showing player money, energy, active best boot bonus, and the **three collapsed categories** (`Boots`, `Energy`, `Equipment`).
+  - Progressive disclosure: items render **only** after tapping a category; item description, ownership/status line, and **`Buy`** button render **only** after tapping an item.
+  - `Buy` is disabled when unaffordable (`player.money < price`) or ineligible (already owned, Surge already bought in the current period, or Physio without an unused active injury) and always opens a confirmation dialog before spending `player.money`. `BackHandler` closes the confirmation dialog first, otherwise returns to `CareerScreen`.
+- **Catalog & Mechanics (`ShopModels.kt`, `ShopEngine.kt`):**
+  - **Boots** (made-up brands, wear out after **12 months**, only the best active owned pair counts toward `MatchEngine.computeSuccessPercent`):
+    - **R150** (`+1%`): `"Veldra Street Fox"`, `"Koro Dust Devil"`
+    - **R600** (`+2%`): `"Zentak Night Viper"`, `"Aero9 Falcon Strike"`
+    - **R2,000** (`+3%`): `"Kingsford Phantom Crown"`, `"Volcrest Thunder X"`
+  - **Energy:** `"Surge"` drink (**R15**): `+10` energy immediately (capped at `100`), max once per week (`once per month` in monthly play: June/July, clubless `NONE`, and Pro off-season).
+  - **Equipment:**
+    - `"Ball"` (**R100**, bought once): `+5%` attribute progress from `Train yourself` (`TRAIN` slots; does not boost academy Tue/Thu team training or June/July free slots).
+    - `"Cones and ladder"` (**R250**, bought once): `+10%` progress when training `SPEED` yourself (adds up with Ball: `1.15x` total).
+    - `"Recovery kit"` (**R300**, bought once): `+3` energy on each rest day (Monthly `REST`, Pro `REST`, Academy weekly own-day `REST`, Friday team rest day, and injured rest days).
+    - `"Physio visit"` (**R400**, immediate): cuts active `Injury.daysRemaining` by `25%` (`(days * 0.75).roundToInt().coerceAtLeast(1)`), once per injury (`Injury.physioUsed`).
+- **Save Schema & Migration (`v18 -> v19`):**
+  - `CURRENT_SAVE_SCHEMA_VERSION = 19` (`SaveGame.shopState`, `Injury.physioUsed`, `ActiveMatchState.bootsSuccessModifier`, `OwnedBoots`).
+  - `MigrationV18ToV19` upgrades v18 saves with an empty `shopState` and preserves all existing career state.
+- **Verification:** `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **23 suites, 145 tests, 0 failures, 0 errors, 0 skipped** (`ShopTest` 7 tests covering catalog prices, best-only boots match bonus and 12-month wear-out, Surge weekly vs monthly limits and unaffordability, Ball + Cones additive SPEED multiplier and team-training exclusion, Recovery kit rest-day bonuses across monthly/academy/pro, Physio per-injury usage, and `v18 -> v19` migration + repository round-trip).
+- **Could not test:** Live emulator/on-device rendering and interactive taps across `CareerScreen -> ShopScreen` category/item expansion and purchase confirmation dialogs (no Android Emulator or ADB available in this container).
+

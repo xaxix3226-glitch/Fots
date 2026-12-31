@@ -146,6 +146,7 @@ data class TournamentOffer(
 enum class TrophyKind {
   TROPHY,
   MEDAL,
+  AWARD,
 }
 
 data class TrophyEntry(
@@ -156,6 +157,7 @@ data class TrophyEntry(
   val age: Int,
   val team: String,
   val averageRating: Double? = null,
+  val awardLabel: String? = null,
 ) {
   init {
     require(id.isNotBlank()) { "id must not be blank" }
@@ -180,6 +182,16 @@ data class ActiveTournamentState(
   val finished: Boolean = false,
   val lastDaySummary: String? = null,
   val teamName: String = "",
+  // Prompt 16-17 persisted tournament rivals, bracket & stats
+  val teams: List<TournamentRivalTeam> = emptyList(),
+  val remainingTeamIds: List<String> = emptyList(),
+  val completedMatches: List<TournamentMatchRecord> = emptyList(),
+  val userStats: TournamentPlayerStats = TournamentPlayerStats(),
+  val finalAwards: Map<String, String> = emptyMap(),
+  val finalAwardStandings: List<LeagueAwardStanding> = emptyList(),
+  val championName: String = "",
+  val finalScore: String = "",
+  val finalPosition: String = "",
 ) {
   val isFinal: Boolean get() = currentDay >= totalDays
 }
@@ -262,6 +274,7 @@ data class ActiveMatchState(
   val majorLossDuringMatch: AttributeKey? = null,
   val bigMomentSuccesses: Int = 0,
   val scenarioSuccessModifier: Int = 0,
+  val bootsSuccessModifier: Int = 0,
   // Prompt 12 match experience state
   val phase: MatchPhase = MatchPhase.PRE_MATCH,
   val displayMinute: Int = 0,
@@ -333,8 +346,12 @@ data class ActiveMonthRun(
   val leagueMatchesAttempted: Int = 0,
   val leagueMatchesPlayed: Int = 0,
   val leagueMatchSummaries: List<String> = emptyList(),
+  val pendingLeagueMatchId: String? = null,
+  val pendingLeagueRoundIndex: Int? = null,
   val monthBigSuccesses: Int = 0,
   val monthFriendsSlots: Int = 0,
+  val monthRestSlots: Int = 0,
+  val monthSpentTimeIds: List<String> = emptyList(),
   val skippedTrainingAllRest: Boolean = false,
   val scoutEventsThisMonth: List<String> = emptyList(),
   val trophyWonThisMonth: Boolean = false,

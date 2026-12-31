@@ -113,7 +113,7 @@ class MonthSimulator(
       if (currentlyInjured) {
         hadAnyInjuredDaysThisMonth = true
         // Each passing slot counts as Rest and reduces active injury days by 30/16.
-        energy = (energy + REST_ENERGY_RESTORE).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
+        energy = (energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(save)).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
         val iterator = activeInjuries.iterator()
         while (iterator.hasNext()) {
           val state = iterator.next()
@@ -127,7 +127,7 @@ class MonthSimulator(
       }
 
       if (rawSlotGroup == null) {
-        energy = (energy + REST_ENERGY_RESTORE).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
+        energy = (energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(save)).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
         continue
       }
 
@@ -156,7 +156,7 @@ class MonthSimulator(
             hasSkillBoost = key in boostedAttributes,
             energyBand = energyBand,
             specialisedGroup = plan.specialisedGroup,
-          )
+          ) * ShopEngine.trainYourselfMultiplier(save, rawSlotGroup)
         workingValues[key] = applyPositiveProgress(current, gain)
       }
 
@@ -280,6 +280,11 @@ class MonthSimulator(
         isSelfComment = speaker == CommentSpeaker.SELF,
       )
 
+    val (nextShopState, bootNotices) = ShopEngine.advanceMonthBootsWear(save.shopState)
+    val reportWithBoots =
+      if (bootNotices.isEmpty()) report
+      else report.copy(stage7Notices = report.stage7Notices + bootNotices)
+
     val updatedSave =
       save.copy(
         schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
@@ -287,11 +292,12 @@ class MonthSimulator(
         player = updatedPlayer,
         trainingPlan = plan,
         neglectStreaks = updatedNeglect,
-        lastMonthReport = report,
+        lastMonthReport = reportWithBoots,
         showingMonthReport = true,
+        shopState = nextShopState,
       )
 
-    return SimulationOutput(updatedSave = updatedSave, report = report)
+    return SimulationOutput(updatedSave = updatedSave, report = reportWithBoots)
   }
 
   private fun rollInjury(
