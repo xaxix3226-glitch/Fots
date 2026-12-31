@@ -99,7 +99,7 @@ class MatchEngine(
             energyBand = energyBand,
           )
         val drawn = drawPoisson(expectedMoments, rng)
-        if (randomMoments) drawn.coerceAtLeast(MIN_STARTER_MOMENTS) else drawn
+        if (randomMoments && energyBand != EnergyBand.RED) drawn.coerceAtLeast(MIN_STARTER_MOMENTS) else drawn
       }
     val schedule = buildMomentSchedule(group = group, targetCount = drawnCount, isFinal = isFinal, rng = rng)
 
@@ -421,7 +421,8 @@ class MatchEngine(
         modeOffset +
         bigGameBonus +
         state.scenarioSuccessModifier +
-        halfTimeMod
+        halfTimeMod -
+        (if (state.energyBandAtStart == EnergyBand.RED) TIRED_PENALTY else 0)
     return raw.coerceIn(5, 95)
   }
 
@@ -933,6 +934,7 @@ class MatchEngine(
     const val EFFECT_BIG_GAME: String = "better_in_finals"
     const val CHAIN_CHANCE: Double = 0.30
     const val MIN_STARTER_MOMENTS: Int = 3
+    const val TIRED_PENALTY: Int = 10
     const val FORWARD_BIG_CHANCE: Double = 0.35
     const val POTM_RATING_THRESHOLD: Double = 8.0
 

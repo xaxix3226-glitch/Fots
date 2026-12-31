@@ -65,6 +65,9 @@ enum class EnergyBand(
   RED("Exhausted", 4.0, 0.7);
 
   companion object {
+    /** Below this a player is too exhausted to take any part in a league match. */
+    const val EXHAUSTED_BELOW: Int = 10
+
     fun fromEnergy(energy: Int): EnergyBand =
       when {
         energy >= 60 -> GREEN

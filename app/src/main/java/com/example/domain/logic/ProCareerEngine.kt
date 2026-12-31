@@ -419,8 +419,10 @@ class ProCareerEngine(
           val clubLvl = Stage7Engine.proClubLevel(activeClub)
           val rivalLevel = clubLvl + matchRng.nextInt(-1, 3)
 
-          val didStart = yourScore >= rivalLevel
-          val didCameo = !didStart && (rivalLevel - yourScore <= 2.0) && matchRng.nextDouble() < 0.35
+          val exhausted = player.energy < EnergyBand.EXHAUSTED_BELOW
+          val didStart = energyBand != EnergyBand.RED && yourScore >= rivalLevel
+          val didCameo =
+            !exhausted && !didStart && (rivalLevel - yourScore <= 2.0) && matchRng.nextDouble() < 0.35
 
           if (!didStart && !didCameo) {
             val updatedFitStarts = (pro.fitWeekStarts + false).takeLast(8)

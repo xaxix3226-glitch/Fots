@@ -450,8 +450,14 @@ class Stage7Engine(
     rng: Random = Random.Default,
   ): LeagueSelectionOutcome {
     val energyBand = EnergyBand.fromEnergy(player.energy)
-    if (energyBand == EnergyBand.RED && rng.nextDouble() < 0.50) {
-      return LeagueSelectionOutcome.COACH_RESTED
+    if (player.energy < EnergyBand.EXHAUSTED_BELOW) return LeagueSelectionOutcome.COACH_RESTED
+    if (energyBand == EnergyBand.RED) {
+      // Too tired to start: rested, or at best a short spell off the bench.
+      return when {
+        rng.nextDouble() < 0.50 -> LeagueSelectionOutcome.COACH_RESTED
+        rng.nextDouble() < 0.50 -> LeagueSelectionOutcome.CAMEO
+        else -> LeagueSelectionOutcome.SKIPPED
+      }
     }
     val keyAvg = archetypeKeyAverage(player)
     val formBonus =
