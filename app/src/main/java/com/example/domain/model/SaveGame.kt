@@ -1,6 +1,6 @@
 package com.example.domain.model
 
-const val CURRENT_SAVE_SCHEMA_VERSION: Int = 13
+const val CURRENT_SAVE_SCHEMA_VERSION: Int = 19
 
 data class SaveGame(
   val schemaVersion: Int = CURRENT_SAVE_SCHEMA_VERSION,
@@ -75,6 +75,9 @@ data class SaveGame(
   val inbox: InboxState = InboxState(),
   val academyWeeklyState: AcademyWeeklyState = AcademyWeeklyState(),
   val leagueSeason: LeagueSeasonRecord? = null,
+  val lastCompletedLeagueSeason: LeagueSeasonRecord? = null,
+  val tournamentHistory: List<TournamentHistoryRecord> = emptyList(),
+  val tournamentHistoryTotals: TournamentHistoryTotals = TournamentHistoryTotals(),
   val activeAcademyWeekRun: ActiveAcademyWeekRun? = null,
 ) {
   init {
