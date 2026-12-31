@@ -9,7 +9,7 @@ class FairRatingTest {
   fun easySuccessIsWorthLessThanAHardOne() {
     val easy = MatchEngine.momentRatingDelta(isBig = true, succeeded = true, successPercent = 90)
     val hard = MatchEngine.momentRatingDelta(isBig = true, succeeded = true, successPercent = 30)
-    assertTrue(easy <= 0.31)
+    assertTrue(easy <= 0.61)
     assertTrue(hard >= 1.0)
   }
 

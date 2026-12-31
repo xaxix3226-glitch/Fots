@@ -960,7 +960,8 @@ class MatchEngine(
     fun momentRatingDelta(isBig: Boolean, succeeded: Boolean, successPercent: Int): Double {
       val base = if (isBig) 1.0 else 0.3
       return if (succeeded) {
-        base * ((100 - successPercent) / 50.0).coerceIn(0.3, 1.4)
+        // Big moments decide goals, so even an easy one keeps some value.
+        base * ((100 - successPercent) / 50.0).coerceIn(if (isBig) 0.6 else 0.3, 1.4)
       } else {
         -base * (successPercent / 70.0).coerceIn(0.6, 1.3)
       }

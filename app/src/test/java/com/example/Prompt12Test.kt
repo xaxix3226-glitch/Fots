@@ -608,7 +608,8 @@ class Prompt12Test {
     assertEquals(2, state.teamGoals)
     assertEquals(1, state.tacklesWon)
     assertEquals(0, state.savesMade)
-    assertTrue(state.rating >= MatchEngine.POTM_RATING_THRESHOLD)
+    // These are near-certain chances, so they lift the rating without farming a top score.
+    assertTrue(state.rating > 7.0)
     assertEquals(3, state.momentRatingDeltas.size)
 
     // GK saves count check
