@@ -17,11 +17,13 @@ const val MIN_TOURNAMENT_AWARD_MATCHES: Int = 2
 const val MIN_SEASON_AWARD_MATCHES: Int = 10
 const val MIN_STATS_AVG_RATING_MATCHES: Int = 5
 
+@JsonClass(generateAdapter = true)
 data class StatEntry(
   val name: String,
   val value: Int,
 )
 
+@JsonClass(generateAdapter = true)
 data class RivalPlayer(
   val id: String,
   val name: String,
@@ -54,6 +56,7 @@ data class RivalPlayer(
       }
 }
 
+@JsonClass(generateAdapter = true)
 data class MatchPlayerStatLine(
   val playerId: String,
   val playerName: String,
@@ -68,6 +71,7 @@ data class MatchPlayerStatLine(
   val isUser: Boolean = false,
 )
 
+@JsonClass(generateAdapter = true)
 data class LeagueFixture(
   val matchId: String,
   val roundIndex: Int = 0,
@@ -108,6 +112,7 @@ data class LeagueTableEntry(
   val lastFive: List<String> = emptyList(),
 )
 
+@JsonClass(generateAdapter = true)
 data class AwardCandidate(
   val playerId: String,
   val playerName: String,
@@ -119,11 +124,13 @@ data class AwardCandidate(
   val isUser: Boolean = false,
 )
 
+@JsonClass(generateAdapter = true)
 data class LeagueAwardStanding(
   val category: String,
   val entries: List<AwardCandidate> = emptyList(),
 )
 
+@JsonClass(generateAdapter = true)
 data class LeagueSeasonRecord(
   val seasonId: String = "",
   val seasonLabel: String,
@@ -142,6 +149,7 @@ data class LeagueSeasonRecord(
   val completed: Boolean = false,
 )
 
+@JsonClass(generateAdapter = true)
 data class TournamentRivalTeam(
   val id: String,
   val name: String,
@@ -149,6 +157,7 @@ data class TournamentRivalTeam(
   val players: List<RivalPlayer> = emptyList(),
 )
 
+@JsonClass(generateAdapter = true)
 data class TournamentMatchRecord(
   val roundName: String,
   val homeTeam: String,
@@ -167,6 +176,7 @@ data class TournamentMatchRecord(
   val playerStarted: Boolean = false,
 )
 
+@JsonClass(generateAdapter = true)
 data class TournamentPlayerStats(
   val appearances: Int = 0,
   val starts: Int = 0,
@@ -181,6 +191,7 @@ data class TournamentPlayerStats(
     get() = if (ratingCount == 0) 0.0 else ratingSum / ratingCount
 }
 
+@JsonClass(generateAdapter = true)
 data class TournamentHistoryRecord(
   val id: String,
   val name: String,
@@ -201,6 +212,7 @@ data class TournamentHistoryRecord(
   val topAssisters: List<StatEntry>,
 )
 
+@JsonClass(generateAdapter = true)
 data class TournamentHistoryTotals(
   val played: Int = 0,
   val won: Int = 0,

@@ -1,8 +1,17 @@
 package com.example.data.json
 
 import com.example.domain.model.AcademyLeague
+import com.example.domain.model.AcademyWeeklyState
+import com.example.domain.model.AcademyMonthAccumulator
+import com.example.domain.model.ActiveAcademyWeekRun
+import com.example.domain.model.InboxState
+import com.example.domain.model.LeagueSeasonRecord
 import com.example.domain.model.PlayerTally
+import com.example.domain.model.RelationshipState
 import com.example.domain.model.SeasonRecord
+import com.example.domain.model.ShopState
+import com.example.domain.model.TournamentHistoryRecord
+import com.example.domain.model.TournamentHistoryTotals
 import com.example.domain.model.AcademyTier
 import com.example.domain.model.ActiveChallengeState
 import com.example.domain.model.ActiveMatchState
@@ -30,6 +39,7 @@ import com.example.domain.model.ClubDefinition
 import com.example.domain.model.ClubOffer
 import com.example.domain.model.ClubTier
 import com.example.domain.model.ClubWheelOption
+import com.example.domain.model.CoachTrainingIntensity
 import com.example.domain.model.CommentContext
 import com.example.domain.model.CommentSpeaker
 import com.example.domain.model.ContractSummary
@@ -422,6 +432,7 @@ data class InjuryDto(
   val severity: String,
   val daysRemaining: Int,
   val recurrenceCount: Int,
+  val physioUsed: Boolean = false,
 ) {
   fun toDomain(): Injury =
     Injury(
@@ -430,6 +441,7 @@ data class InjuryDto(
       severity = InjurySeverity.valueOf(severity),
       daysRemaining = daysRemaining,
       recurrenceCount = recurrenceCount,
+      physioUsed = physioUsed,
     )
 
   companion object {
@@ -440,6 +452,7 @@ data class InjuryDto(
         severity = domain.severity.name,
         daysRemaining = domain.daysRemaining,
         recurrenceCount = domain.recurrenceCount,
+        physioUsed = domain.physioUsed,
       )
   }
 }
@@ -552,11 +565,15 @@ data class MonthCommentTemplateDto(
 data class PlanSlotDto(
   val type: String,
   val group: String? = null,
+  val targetPersonId: String? = null,
+  val targetPersonName: String? = null,
 ) {
   fun toDomain(): PlanSlot =
     PlanSlot(
       type = SlotActivityType.valueOf(type),
       group = group?.let { AttributeGroup.valueOf(it) },
+      targetPersonId = targetPersonId,
+      targetPersonName = targetPersonName,
     )
 
   companion object {
@@ -564,6 +581,197 @@ data class PlanSlotDto(
       PlanSlotDto(
         type = domain.type.name,
         group = domain.group?.name,
+        targetPersonId = domain.targetPersonId,
+        targetPersonName = domain.targetPersonName,
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class AcademyMonthAccumulatorDto(
+  val startDate: String = "",
+  val monthLabel: String = "",
+  val seed: Long = 0L,
+  val startAttributesSnapshot: Map<String, Int> = emptyMap(),
+  val startEnergy: Int = 100,
+  val executedTrainingSlots: Map<String, Int> = emptyMap(),
+  val hadAnyInjuredDays: Boolean = false,
+  val newInjuries: List<InjuryDto> = emptyList(),
+  val recoveredInjuryNames: List<String> = emptyList(),
+  val majorInjuryLossAttribute: String? = null,
+  val reputationDelta: Int = 0,
+  val matchesPlayed: Int = 0,
+  val challengesPlayed: Int = 0,
+  val leagueMatchesAttempted: Int = 0,
+  val leagueMatchesPlayed: Int = 0,
+  val leagueMatchSummaries: List<String> = emptyList(),
+  val monthBigSuccesses: Int = 0,
+  val monthFriendsSlots: Int = 0,
+  val monthRestSlots: Int = 0,
+  val monthSpentTimeIds: List<String> = emptyList(),
+  val scoutEventsThisMonth: List<String> = emptyList(),
+  val bestRatingThisMonth: Double = 0.0,
+  val monthStartApplied: Boolean = false,
+) {
+  fun toDomain(): AcademyMonthAccumulator =
+    AcademyMonthAccumulator(
+      startDate = startDate,
+      monthLabel = monthLabel,
+      seed = seed,
+      startAttributesSnapshot =
+        startAttributesSnapshot.entries.associate { (k, v) -> AttributeKey.valueOf(k) to v },
+      startEnergy = startEnergy,
+      executedTrainingSlots =
+        executedTrainingSlots.entries.associate { (k, v) -> AttributeGroup.valueOf(k) to v },
+      hadAnyInjuredDays = hadAnyInjuredDays,
+      newInjuries = newInjuries.map { it.toDomain() },
+      recoveredInjuryNames = recoveredInjuryNames,
+      majorInjuryLossAttribute = majorInjuryLossAttribute?.let { AttributeKey.valueOf(it) },
+      reputationDelta = reputationDelta,
+      matchesPlayed = matchesPlayed,
+      challengesPlayed = challengesPlayed,
+      leagueMatchesAttempted = leagueMatchesAttempted,
+      leagueMatchesPlayed = leagueMatchesPlayed,
+      leagueMatchSummaries = leagueMatchSummaries,
+      monthBigSuccesses = monthBigSuccesses,
+      monthFriendsSlots = monthFriendsSlots,
+      monthRestSlots = monthRestSlots,
+      monthSpentTimeIds = monthSpentTimeIds,
+      scoutEventsThisMonth = scoutEventsThisMonth,
+      bestRatingThisMonth = bestRatingThisMonth,
+      monthStartApplied = monthStartApplied,
+    )
+
+  companion object {
+    fun fromDomain(domain: AcademyMonthAccumulator): AcademyMonthAccumulatorDto =
+      AcademyMonthAccumulatorDto(
+        startDate = domain.startDate,
+        monthLabel = domain.monthLabel,
+        seed = domain.seed,
+        startAttributesSnapshot =
+          domain.startAttributesSnapshot.entries.associate { (k, v) -> k.name to v },
+        startEnergy = domain.startEnergy,
+        executedTrainingSlots =
+          domain.executedTrainingSlots.entries.associate { (k, v) -> k.name to v },
+        hadAnyInjuredDays = domain.hadAnyInjuredDays,
+        newInjuries = domain.newInjuries.map { InjuryDto.fromDomain(it) },
+        recoveredInjuryNames = domain.recoveredInjuryNames,
+        majorInjuryLossAttribute = domain.majorInjuryLossAttribute?.name,
+        reputationDelta = domain.reputationDelta,
+        matchesPlayed = domain.matchesPlayed,
+        challengesPlayed = domain.challengesPlayed,
+        leagueMatchesAttempted = domain.leagueMatchesAttempted,
+        leagueMatchesPlayed = domain.leagueMatchesPlayed,
+        leagueMatchSummaries = domain.leagueMatchSummaries,
+        monthBigSuccesses = domain.monthBigSuccesses,
+        monthFriendsSlots = domain.monthFriendsSlots,
+        monthRestSlots = domain.monthRestSlots,
+        monthSpentTimeIds = domain.monthSpentTimeIds,
+        scoutEventsThisMonth = domain.scoutEventsThisMonth,
+        bestRatingThisMonth = domain.bestRatingThisMonth,
+        monthStartApplied = domain.monthStartApplied,
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class AcademyWeeklyStateDto(
+  val currentWeek: Int = 1,
+  val mondaySlot: PlanSlotDto = PlanSlotDto.fromDomain(PlanSlot.REST),
+  val wednesdaySlot: PlanSlotDto = PlanSlotDto.fromDomain(PlanSlot.REST),
+  val sundaySlot: PlanSlotDto = PlanSlotDto.fromDomain(PlanSlot.REST),
+  val sitOutTeamTraining: Boolean = false,
+  val hasReachedFirstAugust: Boolean = false,
+  val awaitingNextAugustLeague: Boolean = false,
+  val monthAccumulator: AcademyMonthAccumulatorDto? = null,
+) {
+  fun toDomain(): AcademyWeeklyState =
+    AcademyWeeklyState(
+      currentWeek = currentWeek,
+      mondaySlot = mondaySlot.toDomain(),
+      wednesdaySlot = wednesdaySlot.toDomain(),
+      sundaySlot = sundaySlot.toDomain(),
+      sitOutTeamTraining = sitOutTeamTraining,
+      hasReachedFirstAugust = hasReachedFirstAugust,
+      awaitingNextAugustLeague = awaitingNextAugustLeague,
+      monthAccumulator = monthAccumulator?.toDomain(),
+    )
+
+  companion object {
+    fun fromDomain(domain: AcademyWeeklyState): AcademyWeeklyStateDto =
+      AcademyWeeklyStateDto(
+        currentWeek = domain.currentWeek,
+        mondaySlot = PlanSlotDto.fromDomain(domain.mondaySlot),
+        wednesdaySlot = PlanSlotDto.fromDomain(domain.wednesdaySlot),
+        sundaySlot = PlanSlotDto.fromDomain(domain.sundaySlot),
+        sitOutTeamTraining = domain.sitOutTeamTraining,
+        hasReachedFirstAugust = domain.hasReachedFirstAugust,
+        awaitingNextAugustLeague = domain.awaitingNextAugustLeague,
+        monthAccumulator =
+          domain.monthAccumulator?.let { AcademyMonthAccumulatorDto.fromDomain(it) },
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class ActiveAcademyWeekRunDto(
+  val startDate: String,
+  val monthNumber: Int,
+  val weekNumber: Int,
+  val nextDayIndex: Int = 0,
+  val weekSeed: Long = 0L,
+  val stepCounter: Int = 0,
+  val coachIntensity: String = "NORMAL",
+  val satOutTeamTraining: Boolean = false,
+  val teamSessionsCompleted: Int = 0,
+  val teamSessionsScheduled: Int = 2,
+  val hadInjuredDayThisWeek: Boolean = false,
+  val pendingChallenge: ActiveChallengeStateDto? = null,
+  val pendingMatch: ActiveMatchStateDto? = null,
+  val pendingLeagueMatchId: String? = null,
+  val pendingLeagueRoundIndex: Int? = null,
+  val accumulator: AcademyMonthAccumulatorDto,
+) {
+  fun toDomain(): ActiveAcademyWeekRun =
+    ActiveAcademyWeekRun(
+      startDate = startDate,
+      monthNumber = monthNumber,
+      weekNumber = weekNumber,
+      nextDayIndex = nextDayIndex,
+      weekSeed = weekSeed,
+      stepCounter = stepCounter,
+      coachIntensity = CoachTrainingIntensity.valueOf(coachIntensity),
+      satOutTeamTraining = satOutTeamTraining,
+      teamSessionsCompleted = teamSessionsCompleted,
+      teamSessionsScheduled = teamSessionsScheduled,
+      hadInjuredDayThisWeek = hadInjuredDayThisWeek,
+      pendingChallenge = pendingChallenge?.toDomain(),
+      pendingMatch = pendingMatch?.toDomain(),
+      pendingLeagueMatchId = pendingLeagueMatchId,
+      pendingLeagueRoundIndex = pendingLeagueRoundIndex,
+      accumulator = accumulator.toDomain(),
+    )
+
+  companion object {
+    fun fromDomain(domain: ActiveAcademyWeekRun): ActiveAcademyWeekRunDto =
+      ActiveAcademyWeekRunDto(
+        startDate = domain.startDate,
+        monthNumber = domain.monthNumber,
+        weekNumber = domain.weekNumber,
+        nextDayIndex = domain.nextDayIndex,
+        weekSeed = domain.weekSeed,
+        stepCounter = domain.stepCounter,
+        coachIntensity = domain.coachIntensity.name,
+        satOutTeamTraining = domain.satOutTeamTraining,
+        teamSessionsCompleted = domain.teamSessionsCompleted,
+        teamSessionsScheduled = domain.teamSessionsScheduled,
+        hadInjuredDayThisWeek = domain.hadInjuredDayThisWeek,
+        pendingChallenge =
+          domain.pendingChallenge?.let { ActiveChallengeStateDto.fromDomain(it) },
+        pendingMatch = domain.pendingMatch?.let { ActiveMatchStateDto.fromDomain(it) },
+        pendingLeagueMatchId = domain.pendingLeagueMatchId,
+        pendingLeagueRoundIndex = domain.pendingLeagueRoundIndex,
+        accumulator = AcademyMonthAccumulatorDto.fromDomain(domain.accumulator),
       )
   }
 }
@@ -2095,6 +2303,15 @@ data class SaveGameDto(
   val careerTally: PlayerTally = PlayerTally(),
   val seasonHistory: List<SeasonRecord> = emptyList(),
   val academyLeague: AcademyLeague? = null,
+  val shopState: ShopState = ShopState(),
+  val relationships: RelationshipState = RelationshipState(),
+  val inbox: InboxState = InboxState(),
+  val academyWeeklyState: AcademyWeeklyStateDto = AcademyWeeklyStateDto(),
+  val leagueSeason: LeagueSeasonRecord? = null,
+  val lastCompletedLeagueSeason: LeagueSeasonRecord? = null,
+  val tournamentHistory: List<TournamentHistoryRecord> = emptyList(),
+  val tournamentHistoryTotals: TournamentHistoryTotals = TournamentHistoryTotals(),
+  val activeAcademyWeekRun: ActiveAcademyWeekRunDto? = null,
 ) {
   fun toDomain(): SaveGame =
     SaveGame(
@@ -2159,6 +2376,15 @@ data class SaveGameDto(
       careerTally = careerTally,
       seasonHistory = seasonHistory,
       academyLeague = academyLeague,
+      shopState = shopState,
+      relationships = relationships,
+      inbox = inbox,
+      academyWeeklyState = academyWeeklyState.toDomain(),
+      leagueSeason = leagueSeason,
+      lastCompletedLeagueSeason = lastCompletedLeagueSeason,
+      tournamentHistory = tournamentHistory,
+      tournamentHistoryTotals = tournamentHistoryTotals,
+      activeAcademyWeekRun = activeAcademyWeekRun?.toDomain(),
     )
 
   companion object {
@@ -2224,6 +2450,16 @@ data class SaveGameDto(
         careerTally = domain.careerTally,
         seasonHistory = domain.seasonHistory,
         academyLeague = domain.academyLeague,
+        shopState = domain.shopState,
+        relationships = domain.relationships,
+        inbox = domain.inbox,
+        academyWeeklyState = AcademyWeeklyStateDto.fromDomain(domain.academyWeeklyState),
+        leagueSeason = domain.leagueSeason,
+        lastCompletedLeagueSeason = domain.lastCompletedLeagueSeason,
+        tournamentHistory = domain.tournamentHistory,
+        tournamentHistoryTotals = domain.tournamentHistoryTotals,
+        activeAcademyWeekRun =
+          domain.activeAcademyWeekRun?.let { ActiveAcademyWeekRunDto.fromDomain(it) },
       )
   }
 }
