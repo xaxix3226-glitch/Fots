@@ -213,6 +213,9 @@ object MomentGenerator {
 
   fun isShot(momentId: String, choiceLabel: String): Boolean = kindOf(momentId, choiceLabel) == Kind.SHOOT
 
+  /** PASS, CARRY, SHOOT or STOP for a generated choice. */
+  fun kindName(momentId: String, choiceLabel: String): String? = kindOf(momentId, choiceLabel)?.name
+
   private fun kindOf(momentId: String, choiceLabel: String): Kind? {
     val spec = parse(momentId) ?: return null
     return optionsFor(spec).firstOrNull { it.label == choiceLabel }?.kind

@@ -1193,6 +1193,7 @@ data class MomentRatingEntryDto(
   val isBig: Boolean,
   val isChained: Boolean = false,
   val ratingDelta: Double,
+  val action: String = "",
 ) {
   fun toDomain(): MomentRatingEntry =
     MomentRatingEntry(
@@ -1203,6 +1204,7 @@ data class MomentRatingEntryDto(
       isBig = isBig,
       isChained = isChained,
       ratingDelta = ratingDelta,
+      action = action,
     )
 
   companion object {
@@ -1215,6 +1217,7 @@ data class MomentRatingEntryDto(
         isBig = domain.isBig,
         isChained = domain.isChained,
         ratingDelta = domain.ratingDelta,
+        action = domain.action,
       )
   }
 }

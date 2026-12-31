@@ -87,6 +87,9 @@ class MatchEngine(
     val drawnCount =
       if (cameoMaxMoments != null) {
         cameoMaxMoments.coerceAtLeast(1)
+      } else if (randomMoments && !group.isDefensive) {
+        val moments = attackingMoments(teamStrength, oppStrength, MatchSituation.KICK_OFF)
+        if (energyBand == EnergyBand.RED) (moments * 0.6).roundToInt().coerceAtLeast(1) else moments
       } else {
         val expectedMoments =
           computeExpectedMomentCount(
@@ -106,7 +109,8 @@ class MatchEngine(
 
     // Background goals: average 1.2 +/- 0.15 per strength point difference, min 0.2.
     val diff = teamStrength - oppStrength
-    val totalBgFor = drawPoisson(max(0.2, 1.2 + 0.15 * diff), rng)
+    val ownGoalShare = if (randomMoments && !group.isDefensive) 0.4 else 1.0
+    val totalBgFor = drawPoisson(max(0.2, 1.2 + 0.15 * diff) * ownGoalShare, rng)
     val totalBgAgainst = drawPoisson(max(0.2, 1.2 - 0.15 * diff), rng)
     val bgForHalf = if (totalBgFor > 0) rng.nextInt(0, totalBgFor + 1) else 0
     val bgAgainstHalf = if (totalBgAgainst > 0) rng.nextInt(0, totalBgAgainst + 1) else 0
@@ -322,7 +326,9 @@ class MatchEngine(
     val updatedSchedule = state.schedule.toMutableList()
     val extraEnergy = if (choice == HalfTimeChoice.WORK_HARDER) 5 else 0
 
-    if (choice == HalfTimeChoice.WORK_HARDER) {
+    if (randomMoments && !state.positionGroup.isDefensive && state.isStarterRole) {
+      rescheduleSecondHalf(state, choice, updatedSchedule)
+    } else if (choice == HalfTimeChoice.WORK_HARDER) {
       val workRng = Random(state.seed xor 0x574F524B48415244L)
       val extraCount = drawPoisson(max(0.35, state.schedule.size * 0.20), workRng)
       if (extraCount > 0) {
@@ -380,6 +386,40 @@ class MatchEngine(
       schedule = updatedSchedule,
       commentaryLog = logs,
     )
+  }
+
+  private fun createsChance(state: ActiveMatchState, momentId: String, choiceLabel: String, succeeded: Boolean): Boolean {
+    val rng = Random(state.seed xor ((state.currentIndex + 1L) * 0xBF58476D1CE4E5B9UL.toLong()) xor 0x434841494EL)
+    return succeeded && MomentGenerator.followUp(momentId, choiceLabel, succeeded, rng)?.isBig == true
+  }
+
+  private fun rescheduleSecondHalf(
+    state: ActiveMatchState,
+    choice: HalfTimeChoice,
+    schedule: MutableList<ScheduledMatchMoment>,
+  ) {
+    val situation = MatchSituation(state.teamGoals - state.oppGoals, secondHalf = true, tactic = choice)
+    var target = (attackingMoments(state.teamStrength, state.opponentStrength, situation) / 2.0).roundToInt()
+    if (state.energyBandAtStart == EnergyBand.RED) target = (target * 0.6).roundToInt()
+    val remaining = schedule.size - state.currentIndex
+    val rng = Random(state.seed xor 0x574F524B48415244L)
+    if (target < remaining) {
+      repeat(remaining - target.coerceAtLeast(0)) { schedule.removeAt(schedule.lastIndex) }
+    } else {
+      val added =
+        List(target - remaining) {
+          val isBig = rng.nextDouble() < FORWARD_BIG_CHANCE
+          val used = schedule.mapNotNullTo(mutableSetOf()) { MomentGenerator.sceneOf(it.momentId) }
+          ScheduledMatchMoment(
+            momentId = MomentGenerator.opening(state.positionGroup, isBig, rng, used),
+            minute = rng.nextInt(46, 89),
+            isBig = isBig,
+          )
+        }
+      val later = (schedule.drop(state.currentIndex) + added).sortedBy { it.minute }
+      while (schedule.size > state.currentIndex) schedule.removeAt(schedule.lastIndex)
+      schedule.addAll(later)
+    }
   }
 
   fun computeSuccessPercent(
@@ -516,12 +556,33 @@ class MatchEngine(
     val outcomeText = if (succeeded) moment.successText else moment.failureText
     newLogs.add(MatchLogEntry(scheduled.minute, "${moment.situation} — ${choice.label}: $outcomeText", tone = if (succeeded) 1 else -1))
 
-    // Rating deltas
-    var ratingDelta = momentRatingDelta(scheduled.isBig, succeeded, successPct)
-    if (succeeded && choice.risk == ChoiceRisk.H) {
-      ratingDelta += 0.2
+    // Rating: generated moments score by what you actually did, older ones by difficulty.
+    var action: MatchAction? = null
+    var redCard = false
+    var ratingDelta: Double
+    val kind = MomentGenerator.kindName(moment.id, choice.label)
+    if (moment.id !in momentById && kind != null) {
+      val attacking = !workingState.positionGroup.isDefensive
+      redCard =
+        !succeeded && choice.attribute == AttributeKey.TACKLING &&
+          Random(workingState.seed xor ((workingState.currentIndex + 1L) * 0x52454443L)).nextDouble() < RED_CARD_CHANCE
+      action =
+        MatchAction.of(
+          kind = kind,
+          succeeded = succeeded,
+          isBig = scheduled.isBig,
+          attacking = attacking,
+          attribute = choice.attribute,
+          createsChance = createsChance(workingState, moment.id, choice.label, succeeded),
+        )
+      val before = workingState.momentRatingDeltas.count { it.action == action?.name }
+      ratingDelta = action?.points(before) ?: 0.0
+      if (redCard) ratingDelta += RED_CARD_POINTS
+    } else {
+      ratingDelta = momentRatingDelta(scheduled.isBig, succeeded, successPct)
+      if (succeeded && choice.risk == ChoiceRisk.H) ratingDelta += 0.2
     }
-    val roundedDelta = (ratingDelta * 10.0).roundToInt() / 10.0
+    val roundedDelta = (ratingDelta * 100.0).roundToInt() / 100.0
     val newRating = (workingState.rating + roundedDelta).coerceIn(1.0, 10.0)
     val ratingEntry =
       MomentRatingEntry(
@@ -532,6 +593,7 @@ class MatchEngine(
         isBig = scheduled.isBig,
         isChained = scheduled.isChained,
         ratingDelta = roundedDelta,
+        action = action?.name.orEmpty(),
       )
 
     // Match stats: shots and passes, with expected goals and assists from the odds of each attempt.
@@ -593,6 +655,10 @@ class MatchEngine(
     if (moment.id !in momentById) {
       val chainRng = Random(workingState.seed xor ((workingState.currentIndex + 1L) * 0xBF58476D1CE4E5B9UL.toLong()) xor 0x434841494EL)
       MomentGenerator.followUp(moment.id, choice.label, succeeded, chainRng)?.let { next ->
+        if (randomMoments && !workingState.positionGroup.isDefensive) {
+          val spare = updatedSchedule.indexOfLast { !it.isChained }
+          if (spare > workingState.currentIndex) updatedSchedule.removeAt(spare)
+        }
         updatedSchedule.add(
           workingState.currentIndex + 1,
           ScheduledMatchMoment(momentId = next.id, minute = scheduled.minute, isBig = next.isBig, isChained = true),
@@ -626,6 +692,11 @@ class MatchEngine(
           }
         }
       }
+    }
+
+    if (redCard) {
+      newLogs.add(MatchLogEntry(scheduled.minute, "Red card! You're sent off.", tone = -1))
+      while (updatedSchedule.size > workingState.currentIndex + 1) updatedSchedule.removeAt(updatedSchedule.lastIndex)
     }
 
     // Gains: successful moment gives +0.02 to used attribute (happiness < 40 applies x0.8).
@@ -770,15 +841,16 @@ class MatchEngine(
     }
 
     var rating = state.rating
-    val resultDelta =
-      when {
-        teamGoals > oppGoals -> 0.2
-        teamGoals < oppGoals -> -0.2
-        else -> 0.0
-      }
-    rating += resultDelta
-    if (state.opponentStrength > state.teamStrength) {
-      rating += 0.3
+    if (randomMoments) {
+      rating += (teamGoals - oppGoals) * TEAM_GOAL_POINTS
+    } else {
+      rating +=
+        when {
+          teamGoals > oppGoals -> 0.2
+          teamGoals < oppGoals -> -0.2
+          else -> 0.0
+        }
+      if (state.opponentStrength > state.teamStrength) rating += 0.3
     }
     rating = ((rating.coerceIn(1.0, 10.0)) * 10.0).roundToInt() / 10.0
 
@@ -955,6 +1027,19 @@ class MatchEngine(
     const val EFFECT_BIG_GAME: String = "better_in_finals"
     const val CHAIN_CHANCE: Double = 0.30
     const val MIN_STARTER_MOMENTS: Int = 3
+    const val BASE_ATTACKING_MOMENTS: Double = 8.0
+    const val TEAM_GOAL_POINTS: Double = 0.1
+    const val RED_CARD_POINTS: Double = -1.5
+    const val RED_CARD_CHANCE: Double = 0.03
+
+    /** M = B × A × D × S. Club strength (1–25) is read as a rating out of 100. */
+    fun attackingMoments(teamStrength: Int, opponentStrength: Int, situation: MatchSituation): Int {
+      val attack = 0.85 + ratingOutOf100(teamStrength) / 100.0 * 0.4
+      val defence = 1.25 - ratingOutOf100(opponentStrength) / 100.0 * 0.5
+      return (BASE_ATTACKING_MOMENTS * attack * defence * situation.multiplier).roundToInt()
+    }
+
+    private fun ratingOutOf100(strength: Int): Int = (strength * 4).coerceIn(0, 100)
 
     /**
      * Rating change for one decision. An easy success is worth little and failing it costs more;

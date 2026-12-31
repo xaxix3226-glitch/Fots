@@ -236,6 +236,7 @@ data class MomentRatingEntry(
   val isBig: Boolean,
   val isChained: Boolean = false,
   val ratingDelta: Double,
+  val action: String = "",
 )
 
 data class MatchLogEntry(

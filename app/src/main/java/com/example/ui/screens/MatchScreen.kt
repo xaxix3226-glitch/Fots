@@ -1069,7 +1069,7 @@ private fun FullTimeContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                val deltaText = String.format(Locale.US, "%+.1f", entry.ratingDelta)
+                val deltaText = String.format(Locale.US, "%+.2f", entry.ratingDelta)
                 Text(
                   text = deltaText,
                   style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
