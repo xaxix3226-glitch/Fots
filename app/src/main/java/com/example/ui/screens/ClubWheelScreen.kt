@@ -1,6 +1,20 @@
 package com.example.ui.screens
 
 import android.graphics.Paint
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -118,6 +132,30 @@ fun ClubWheelScreen(
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBack)
+
+  val context = LocalContext.current
+  val england = save.player.nationalityId == "england"
+  // Bumped after picking or removing an image so badges are reloaded.
+  var badgeVersion by remember { mutableStateOf(0) }
+  var pickingFor by rememberSaveable { mutableStateOf<String?>(null) }
+  val picker =
+    rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+      val clubId = pickingFor
+      if (uri != null && clubId != null && ClubBadges.saveCustom(context, clubId, uri)) badgeVersion++
+      pickingFor = null
+    }
+  val pickBadge = { clubId: String ->
+    pickingFor = clubId
+    picker.launch("image/*")
+  }
+  val badges =
+    remember(save.clubWheelOptions, badgeVersion, england) {
+      save.clubWheelOptions
+        .mapNotNull { option ->
+          ClubBadges.load(context, option.clubId, option.clubName, england)?.let { option.clubId to it.asImageBitmap() }
+        }
+        .toMap()
+    }
 
   val isHomeTeam = save.player.academyTier == AcademyTier.HOME_TEAM
   val options = save.clubWheelOptions
@@ -282,6 +320,19 @@ fun ClubWheelScreen(
             club = assignedClub ?: save.customClub,
             hometown = save.player.hometown,
           )
+          (assignedClub ?: save.customClub)?.let { club ->
+            val badge =
+              remember(club.id, badgeVersion) { ClubBadges.load(context, club.id, club.name, england)?.asImageBitmap() }
+            BadgeEditor(
+              badge = badge,
+              hasCustom = remember(club.id, badgeVersion) { ClubBadges.hasCustom(context, club.id) },
+              onPick = { pickBadge(club.id) },
+              onReset = {
+                ClubBadges.removeCustom(context, club.id)
+                badgeVersion++
+              },
+            )
+          }
         } else {
           if (!hasRolledClub && !wheelState.isSpinning) {
             Text(
@@ -296,6 +347,7 @@ fun ClubWheelScreen(
             ClubSpinningWheelGraphic(
               options = options,
               rotationDeg = rotation.value,
+              badges = badges,
               modifier =
                 Modifier
                   .fillMaxWidth()
@@ -341,6 +393,17 @@ fun ClubWheelScreen(
                     LocalBadge()
                   }
                 }
+                save.clubId?.let { clubId ->
+                  BadgeEditor(
+                    badge = badges[clubId],
+                    hasCustom = remember(clubId, badgeVersion) { ClubBadges.hasCustom(context, clubId) },
+                    onPick = { pickBadge(clubId) },
+                    onReset = {
+                      ClubBadges.removeCustom(context, clubId)
+                      badgeVersion++
+                    },
+                  )
+                }
                 Text(
                   text = leagueLabel,
                   style = MaterialTheme.typography.bodyMedium,
@@ -354,6 +417,8 @@ fun ClubWheelScreen(
             ClubWheelLegend(
               options = options,
               totalWeight = totalWeight,
+              badges = badges,
+              onPickBadge = pickBadge,
               winningClubId = if (wheelState.showResult && !wheelState.isSpinning) save.clubId else null,
             )
           }
@@ -415,6 +480,8 @@ private fun HomeTeamCard(
 private fun ClubWheelLegend(
   options: List<ClubWheelOption>,
   totalWeight: Int,
+  badges: Map<String, ImageBitmap>,
+  onPickBadge: (String) -> Unit,
   winningClubId: String?,
 ) {
   Surface(
@@ -430,6 +497,11 @@ private fun ClubWheelLegend(
       Text(
         text = stringResource(id = R.string.club_wheel_legend_header),
         style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      Text(
+        text = "Tap a badge to use your own image.",
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       options.forEachIndexed { index, option ->
@@ -460,6 +532,17 @@ private fun ClubWheelLegend(
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = textColor,
               )
+            }
+            Box(
+              modifier = Modifier.size(40.dp).clickable { onPickBadge(option.clubId) }.testTag("club_badge_${option.clubId}"),
+              contentAlignment = Alignment.Center,
+            ) {
+              val badge = badges[option.clubId]
+              if (badge != null) {
+                Image(bitmap = badge, contentDescription = "Change badge for ${option.clubName}", modifier = Modifier.size(36.dp))
+              } else {
+                Text("+", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              }
             }
             Text(
               text = option.clubName,
@@ -506,6 +589,7 @@ private fun LocalBadge() {
 private fun ClubSpinningWheelGraphic(
   options: List<ClubWheelOption>,
   rotationDeg: Float,
+  badges: Map<String, ImageBitmap>,
   modifier: Modifier = Modifier,
 ) {
   val density = LocalDensity.current
@@ -561,6 +645,21 @@ private fun ClubSpinningWheelGraphic(
         val labelRadius = if (option.sweepAngleDeg < 28f) radius * 0.72f else radius * 0.62f
         val lx = center.x + (labelRadius * cos(midAngleRad)).toFloat()
         val ly = center.y + (labelRadius * sin(midAngleRad)).toFloat()
+
+        val badge = badges[option.clubId]
+        if (badge != null) {
+          // Narrow slices get a smaller badge so neighbours don't overlap.
+          val wide = (if (option.sweepAngleDeg < 28f) 28.dp else 44.dp).toPx()
+          val scale = wide / maxOf(badge.width, badge.height)
+          val width = (badge.width * scale).roundToInt()
+          val height = (badge.height * scale).roundToInt()
+          drawImage(
+            image = badge,
+            dstOffset = IntOffset((lx - width / 2f).roundToInt(), (ly - height / 2f).roundToInt()),
+            dstSize = IntSize(width, height),
+          )
+          return@forEachIndexed
+        }
 
         labelPaint.color = ClubSliceTextColors[index % ClubSliceTextColors.size].toArgb()
         drawContext.canvas.nativeCanvas.drawText(
@@ -630,5 +729,18 @@ private fun clubLeagueSubtitle(club: ClubDefinition?): String {
     club.nationId == "england" && club.tier == ClubTier.B && club.midGroup == 2 ->
       stringResource(id = R.string.club_wheel_league_one)
     else -> club.tier.displayName
+  }
+}
+
+@Composable
+private fun BadgeEditor(badge: ImageBitmap?, hasCustom: Boolean, onPick: () -> Unit, onReset: () -> Unit) {
+  Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (badge != null) {
+      Image(bitmap = badge, contentDescription = "Club badge", modifier = Modifier.size(64.dp))
+    }
+    TextButton(onClick = onPick) { Text("Use my own image") }
+    if (hasCustom) {
+      TextButton(onClick = onReset) { Text("Reset") }
+    }
   }
 }
