@@ -37,6 +37,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.logic.Stage6MonthCoordinator
+import com.example.domain.model.AcademyTier
 import com.example.domain.model.SCHOOL_END_AGE
 import com.example.domain.model.SaveGame
 import com.example.domain.model.TournamentDayMode
@@ -52,8 +54,9 @@ fun TournamentScreen(
   save: SaveGame,
   isBusy: Boolean,
   errorMessage: String?,
-  canEnterChecker: (TournamentOffer) -> Pair<Boolean, String?>,
+  eligibilityChecker: (TournamentOffer) -> Stage6MonthCoordinator.TournamentEligibility,
   onEnterOffer: (TournamentOffer) -> Unit,
+  onSneakIntoOffer: (TournamentOffer) -> Unit,
   onSelectDayMode: (TournamentDayMode) -> Unit,
   onLeaveFinishedTournament: () -> Unit,
   onBack: () -> Unit,
@@ -191,6 +194,19 @@ fun TournamentScreen(
               style = MaterialTheme.typography.bodyMedium,
               color = energyColorFor(save.player.energy),
             )
+            if (save.player.academyTier == AcademyTier.MID || save.player.academyTier == AcademyTier.HIGH) {
+              Text(
+                text = "${stringResource(id = R.string.label_coach_trust)}: ${save.coachTrust}",
+                style = MaterialTheme.typography.bodyMedium,
+                color =
+                  if (save.coachTrust < 40) {
+                    MaterialTheme.colorScheme.error
+                  } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                  },
+                modifier = Modifier.testTag("tournaments_coach_trust"),
+              )
+            }
             if (save.player.age < SCHOOL_END_AGE && save.tournamentsBlockedBySchool) {
               Text(
                 text = stringResource(id = R.string.label_school_blocked_note),
@@ -312,7 +328,7 @@ fun TournamentScreen(
           }
         } else {
           save.tournamentOffers.forEachIndexed { idx, offer ->
-            val (canEnter, blockReason) = canEnterChecker(offer)
+            val eligibility = eligibilityChecker(offer)
             Surface(
               shape = MaterialTheme.shapes.large,
               color = MaterialTheme.colorScheme.surface,
@@ -348,32 +364,61 @@ fun TournamentScreen(
                   style = MaterialTheme.typography.bodyMedium,
                   color = MaterialTheme.colorScheme.primary,
                 )
-                if (!canEnter && blockReason != null) {
+                if (!eligibility.canEnterFreely && eligibility.reason != null) {
                   Text(
-                    text = blockReason,
+                    text = eligibility.reason,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("tournament_block_reason_$idx"),
                   )
                 }
-                Button(
-                  onClick = { onEnterOffer(offer) },
-                  enabled = canEnter && !isBusy,
-                  shape = MaterialTheme.shapes.medium,
-                  colors =
-                    ButtonDefaults.buttonColors(
-                      containerColor = MaterialTheme.colorScheme.primary,
-                      contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                  modifier =
-                    Modifier
-                      .fillMaxWidth()
-                      .heightIn(min = 48.dp)
-                      .testTag("tournament_enter_$idx"),
-                ) {
+                if (eligibility.canSneakIn) {
                   Text(
-                    text = stringResource(id = R.string.action_enter),
-                    style = MaterialTheme.typography.labelLarge,
+                    text = stringResource(id = R.string.label_tournament_sneak_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
+                  OutlinedButton(
+                    onClick = { onSneakIntoOffer(offer) },
+                    enabled = !isBusy,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors =
+                      ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.primary,
+                      ),
+                    modifier =
+                      Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tournament_sneak_$idx"),
+                  ) {
+                    Text(
+                      text = stringResource(id = R.string.action_sneak_in),
+                      style = MaterialTheme.typography.labelLarge,
+                    )
+                  }
+                } else {
+                  Button(
+                    onClick = { onEnterOffer(offer) },
+                    enabled = eligibility.canEnterFreely && !isBusy,
+                    shape = MaterialTheme.shapes.medium,
+                    colors =
+                      ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                      ),
+                    modifier =
+                      Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("tournament_enter_$idx"),
+                  ) {
+                    Text(
+                      text = stringResource(id = R.string.action_enter),
+                      style = MaterialTheme.typography.labelLarge,
+                    )
+                  }
                 }
               }
             }

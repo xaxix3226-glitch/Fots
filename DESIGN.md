@@ -229,7 +229,7 @@ Supported nations (12):
 
 - **Single local save slot:** `filesDir/save.json`
 - **Format:** Versioned JSON file (`SaveGame`)
-  - `schemaVersion`: `Int` (current version `12`)
+  - `schemaVersion`: `Int` (current version `13`)
   - `savedAtIso`: `String` (ISO date/timestamp string)
   - `player`: `Player` (starting place saved in `player.academyTier`, includes `firstName`, `lastName`, and `hometown`)
   - `rerollUsed`: `Boolean` (`false` on new player creation; `true` after reroll; migrated v1 saves default `false`)
@@ -246,7 +246,8 @@ Supported nations (12):
   - Prompt 11 persisted state: `customClub`, `clubWheelOptions`, `clubWheelCompleted`
   - Prompt 12 persisted state: `matchFeedSpeed` (`1` or `2`), plus enhanced `ActiveMatchState` (`phase`, `displayMinute`, `competitionName`, `teamName`, `opponentName`, `isStarterRole`, `formAtStart`, `energyAtStart`, `lastFeedMinute`, `nextFeedInterval`, `usedFeedLines`, `halfTimeChoice`, `extraEnergyCost`, `goalsScored`, `assists`, `tacklesWon`, `savesMade`, `momentRatingDeltas`, `scheduledBgGoals`)
   - Prompt 13 persisted state: `proCareer` (`ProCareerState?` storing `currentWeekOfMonth`, `contractClubId`, `loanClubId`, `contractEndYear`, `monthlyWage`, `role`, `isStarterInRotation`, `fitStartHistory`, `rivalInjuryWeeks`, `frozenOut`, `refusingToPlay`, `transferRequested`, `loanRecalledThisWindow`, `highestTierReached`, `proMatches`, `proStarts`, `proGoals`, `proAssists`, `proTrophies`, `clubHistory`, `inbox`, `activeWeekRun`, `careerEnded`, plus `MonthReport.isProReport`)
-- **Version upgrades:** `SaveMigrator` inspects raw JSON `schemaVersion` before full deserialization and applies ordered migration steps up to `CURRENT_SAVE_SCHEMA_VERSION` (`12`):
+  - Prompt 14 persisted state: `trophies` (`List<TrophyEntry>`, newest first, storing `id`, `kind` [`TROPHY`/`MEDAL`], `tournamentName`, `monthYear`, `age`, `team`, `averageRating`) and `ActiveTournamentState.teamName`
+- **Version upgrades:** `SaveMigrator` inspects raw JSON `schemaVersion` before full deserialization and applies ordered migration steps up to `CURRENT_SAVE_SCHEMA_VERSION` (`13`):
   - `v1 -> v2`: adds `rerollUsed = false`, `revealCompleted = true`.
   - `v2 -> v3`: does NOT change attributes; renames legacy skill IDs inside `player.specialSkills` (`natural_finisher -> clinical`, `aerial_predator -> sky_king`, `elasticity -> ankle_breaker`, `natural_leader -> born_leader`, `defensive_instinct -> mind_reader`) and keeps all other IDs.
   - `v3 -> v4`: adds `respinUsed = false` and `wheelAccepted = (player.academyTier != null)`.
@@ -258,6 +259,7 @@ Supported nations (12):
   - `v9 -> v10`: assigns `player.hometown` (random hometown from the player's nation if missing), `customClub = null`, `clubWheelOptions = []`, `clubWheelCompleted = wheelAccepted`.
   - `v10 -> v11`: adds `matchFeedSpeed = 1` and upgrades any open `ActiveMatchState` (`activeTournamentMatch`, `activeTrial.pendingMatch`, `activeMonthRun.pendingMatch`) with Prompt 12 live/pre-match/stat defaults (`phase = if (finished) "FINISHED" else "LIVE"`).
   - `v11 -> v12`: adds `proCareer = null` and `lastMonthReport.isProReport = false` (`MigrationV11ToV12`); saves with `signedProContract != null` continue seamlessly via `"Continue career"` on `ContractSummaryScreen`.
+  - `v12 -> v13`: adds `trophies = []` (`MigrationV12ToV13`); past wins count only if already saved in `trophies` (never invented from legacy `totalTrophiesWon`).
   - Unsupported future versions, missing versions, malformed JSON, or failed domain validation return `SaveLoadResult.Corrupted`.
 - **Atomic writes:** Saves write to a temporary file (`save.json.tmp`) before replacing `save.json`.
 - **Damaged save protection:**
@@ -438,3 +440,21 @@ Supported nations (12):
   - 100-career simulation (first contract to age 23): `STARTER = 87`, `ROTATION = 6`, `BACKUP = 4`, `YOUTH = 3`; highest levels reached `{15: 3, 12: 38, 11: 15, 8: 44}`; average `190.53` matches, `145.08` goals, `38` free-agency signings.
   - **Could not test:** Live emulator/on-device rendering, scrolling, and touch interaction across `CareerScreen` (pro mode), `MessagesScreen`, `PlannerScreen` (`4`-slot pro mode), and age-23 `ContractSummaryScreen` (no Android Emulator or ADB available in this container).
 
+### Prompt 14 Update — Trophy Cabinet & Tournament Academy Eligibility (Completed)
+- **Trophies & Medals (`TrophyEntry`, `TrophyKind`, `TrophyCabinetScreen`):**
+  - Winning a tournament final adds a `TROPHY` (`TrophyEntry`) with `tournamentName`, `monthYear`, `age`, `team` (`"{Hometown} Street XI"`), and `averageRating` (or `null` if all days rested).
+  - Losing a tournament final (runner-up) adds a `MEDAL` (`TrophyEntry`) with the same fields (`totalTrophiesWon` still counts tournament wins only).
+  - No `"Player of the tournament"` award yet (deferred to Prompt 15 with simulated rivals).
+  - `CareerScreen` includes a `"Trophies"` button both before and after turning pro, opening `TrophyCabinetScreen` (`AppRoute.TROPHIES`) listed newest first, or `"No trophies yet"` when empty, with simple dark navy and teal cup and medal icons.
+  - Past wins before `schemaVersion = 13` are never invented from `totalTrophiesWon`.
+- **Tournament Academy Eligibility & Sneaking In (`Stage6MonthCoordinator`, `TournamentScreen`):**
+  - Players without an academy (`NONE`) and home-based players (`HOME_TEAM` / tier `C`) enter tournaments freely.
+  - `MID` and `HIGH` academy players require coach permission: allowed when `coachTrust >= 40` and `EnergyBand.fromEnergy(energy) != RED`; otherwise the refusal reason is shown.
+  - When denied only by coach permission (not injured, school-blocked, active tournament, pro, or short on money/sponsor), `MID`/`HIGH` players may choose `"Sneak in"` (even with red energy):
+    - `35%` chance of being caught: blocked from that tournament offer, `coachTrust` drops `12` (clamped `0..100`), and no entry fee is charged.
+    - `65%` chance not caught: pays and enters normally, playing with actual energy (including red-energy effects and injury risk).
+  - No new tournaments are offered or enterable after signing a pro contract.
+- **Save Migration & Verification:**
+  - `CURRENT_SAVE_SCHEMA_VERSION = 13` with `MigrationV12ToV13` adding `trophies = []` and preserving `totalTrophiesWon` without inventing entries.
+  - `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **`100/100`** (`DomainAndSaveTest` 18, `Stage7Test` 10, `MonthSimulatorTest` 9, `Prompt12Test` 8, `Stage6Test` 8, `Stage8Test` 8, `Prompt11Test` 7, `Prompt9And10Test` 7, `Prompt13Test` 6, `Prompt14Test` 6, `PlayerGeneratorTest` 4, `ExampleRobolectricTest` 3, `StartingWheelTest` 3, `MomentGeneratorTest` 2, `ExampleUnitTest` 1; 0 skipped, 0 failures, 0 errors).
+  - **Could not test:** Live emulator/on-device visual rendering, layout, custom Cup/Medal Canvas icons, and tap flows across `CareerScreen`, `TrophyCabinetScreen`, and `TournamentScreen` sneak-in UI (no Android Emulator or ADB available in this container).

@@ -79,6 +79,7 @@ fun CareerScreen(
   modifier: Modifier = Modifier,
   parentClub: ClubDefinition? = null,
   onMessagesClicked: () -> Unit = {},
+  onTrophiesClicked: () -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
@@ -211,30 +212,56 @@ fun CareerScreen(
 
             if (isPro && pro != null) {
               val unreadCount = pro.unreadCount
-              OutlinedButton(
-                onClick = onMessagesClicked,
-                enabled = !isBusy,
-                shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, if (unreadCount > 0) MaterialTheme.colorScheme.primary else NavyOutline),
-                colors =
-                  ButtonDefaults.outlinedButtonColors(
-                    contentColor = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                  ),
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("career_messages_button"),
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
               ) {
-                Text(
-                  text =
-                    if (unreadCount > 0) {
-                      stringResource(id = R.string.action_messages_unread_format, unreadCount)
-                    } else {
-                      stringResource(id = R.string.action_messages)
-                    },
-                  style = MaterialTheme.typography.labelLarge,
-                )
+                OutlinedButton(
+                  onClick = onMessagesClicked,
+                  enabled = !isBusy,
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, if (unreadCount > 0) MaterialTheme.colorScheme.primary else NavyOutline),
+                  colors =
+                    ButtonDefaults.outlinedButtonColors(
+                      contentColor = if (unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                    ),
+                  modifier =
+                    Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .testTag("career_messages_button"),
+                ) {
+                  Text(
+                    text =
+                      if (unreadCount > 0) {
+                        stringResource(id = R.string.action_messages_unread_format, unreadCount)
+                      } else {
+                        stringResource(id = R.string.action_messages)
+                      },
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                }
+
+                OutlinedButton(
+                  onClick = onTrophiesClicked,
+                  enabled = !isBusy,
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, NavyOutline),
+                  colors =
+                    ButtonDefaults.outlinedButtonColors(
+                      contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier =
+                    Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .testTag("career_trophies_button"),
+                ) {
+                  Text(
+                    text = stringResource(id = R.string.action_trophies),
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                }
               }
             } else {
               Row(
@@ -316,27 +343,48 @@ fun CareerScreen(
                   )
                 }
 
-                if (save.signedProContract != null) {
-                  OutlinedButton(
-                    onClick = onViewSummaryClicked,
-                    enabled = !isBusy,
-                    shape = MaterialTheme.shapes.medium,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    colors =
-                      ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.primary,
-                      ),
-                    modifier =
-                      Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("career_view_summary_button"),
-                  ) {
-                    Text(
-                      text = stringResource(id = R.string.action_view_summary),
-                      style = MaterialTheme.typography.labelLarge,
-                    )
-                  }
+                OutlinedButton(
+                  onClick = onTrophiesClicked,
+                  enabled = !isBusy,
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, NavyOutline),
+                  colors =
+                    ButtonDefaults.outlinedButtonColors(
+                      contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier =
+                    Modifier
+                      .weight(1f)
+                      .heightIn(min = 48.dp)
+                      .testTag("career_trophies_button"),
+                ) {
+                  Text(
+                    text = stringResource(id = R.string.action_trophies),
+                    style = MaterialTheme.typography.labelLarge,
+                  )
+                }
+              }
+
+              if (save.signedProContract != null) {
+                OutlinedButton(
+                  onClick = onViewSummaryClicked,
+                  enabled = !isBusy,
+                  shape = MaterialTheme.shapes.medium,
+                  border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                  colors =
+                    ButtonDefaults.outlinedButtonColors(
+                      contentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                  modifier =
+                    Modifier
+                      .fillMaxWidth()
+                      .heightIn(min = 48.dp)
+                      .testTag("career_view_summary_button"),
+                ) {
+                  Text(
+                    text = stringResource(id = R.string.action_view_summary),
+                    style = MaterialTheme.typography.labelLarge,
+                  )
                 }
               }
             }

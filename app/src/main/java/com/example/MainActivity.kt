@@ -40,6 +40,7 @@ import com.example.ui.screens.ScenarioScreen
 import com.example.ui.screens.SkillRevealScreen
 import com.example.ui.screens.StartScreen
 import com.example.ui.screens.TournamentScreen
+import com.example.ui.screens.TrophyCabinetScreen
 import com.example.ui.screens.WheelScreen
 import com.example.ui.theme.RoadToProTheme
 
@@ -191,6 +192,7 @@ class MainActivity : ComponentActivity() {
                 onJobsClicked = viewModel::onOpenJobs,
                 onOpportunitiesClicked = viewModel::onOpenOpportunities,
                 onMessagesClicked = viewModel::onOpenMessages,
+                onTrophiesClicked = viewModel::onOpenTrophies,
                 onViewSummaryClicked = viewModel::onOpenContractSummary,
                 onPlayMonthClicked = viewModel::onPlayMonthClicked,
                 onBack = viewModel::onNavigateBack,
@@ -306,8 +308,9 @@ class MainActivity : ComponentActivity() {
                 save = save,
                 isBusy = uiState.isSimulatingMonth,
                 errorMessage = uiState.tournamentError,
-                canEnterChecker = { offer -> viewModel.canEnterTournamentOffer(save, offer) },
+                eligibilityChecker = { offer -> viewModel.evaluateTournamentOfferEligibility(save, offer) },
                 onEnterOffer = viewModel::onEnterTournament,
+                onSneakIntoOffer = viewModel::onSneakIntoTournament,
                 onSelectDayMode = viewModel::onSelectTournamentDayMode,
                 onLeaveFinishedTournament = viewModel::onLeaveFinishedTournament,
                 onBack = viewModel::onReturnToCareer,
@@ -425,6 +428,21 @@ class MainActivity : ComponentActivity() {
                 onRefuseToPlay = viewModel::onRefuseToPlay,
                 onAcceptOffer = viewModel::onAcceptProOffer,
                 onDeclineOffer = viewModel::onDeclineProOffer,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.TROPHIES -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              TrophyCabinetScreen(
+                trophies = save.trophies,
                 onBack = viewModel::onReturnToCareer,
               )
             } else {

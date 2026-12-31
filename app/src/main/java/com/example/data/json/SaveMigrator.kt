@@ -1013,6 +1013,49 @@ internal val MigrationV11ToV12: SaveMigrationStep =
     output.readUtf8()
   }
 
+/**
+ * Migration v12 -> v13 (Prompt 14):
+ * - Updates schemaVersion to 13.
+ * - Adds trophies = [] if missing (never invents legacy trophy entries from totalTrophiesWon).
+ */
+internal val MigrationV12ToV13: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 12) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    val present = mutableSetOf<String>()
+
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          present.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(13)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("trophies" !in present) {
+          w.name("trophies").beginArray().endArray()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
 private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
   listOf(
     MigrationV1ToV2,
@@ -1026,6 +1069,7 @@ private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
     MigrationV9ToV10,
     MigrationV10ToV11,
     MigrationV11ToV12,
+    MigrationV12ToV13,
   )
 
 fun defaultSaveMigrator(): SaveMigrator =

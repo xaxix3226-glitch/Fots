@@ -276,7 +276,6 @@ class Prompt11Test {
     assertTrue("Expected Valid save, got $loaded", loaded is SaveLoadResult.Valid)
     val save = (loaded as SaveLoadResult.Valid).save
     assertEquals(CURRENT_SAVE_SCHEMA_VERSION, save.schemaVersion)
-    assertEquals(12, save.schemaVersion)
     assertEquals("eng_kingsbridge", save.clubId)
     assertTrue(save.clubWheelCompleted)
     assertTrue(save.player.hometown in NationHometowns.forNation("england"))

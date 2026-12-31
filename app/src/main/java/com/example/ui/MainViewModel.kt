@@ -82,6 +82,7 @@ enum class AppRoute {
   CONTRACT_SUMMARY,
   SCENARIO,
   MESSAGES,
+  TROPHIES,
 }
 
 sealed interface SaveUiStatus {
@@ -1160,6 +1161,11 @@ class MainViewModel(
     _uiState.update { it.copy(currentRoute = AppRoute.CONTRACT_SUMMARY) }
   }
 
+  fun onOpenTrophies() {
+    if (_uiState.value.activeSave == null) return
+    _uiState.update { it.copy(currentRoute = AppRoute.TROPHIES, careerError = null) }
+  }
+
   fun onContinueProCareerClicked() {
     val save = _uiState.value.activeSave ?: return
     val pro = save.proCareer
@@ -1310,6 +1316,13 @@ class MainViewModel(
 
   fun lockedJobSlotsFor(save: SaveGame): Int =
     stage6Coordinator?.getJob(save.activeJobId)?.slots ?: 0
+
+  fun evaluateTournamentOfferEligibility(
+    save: SaveGame,
+    offer: TournamentOffer,
+  ): Stage6MonthCoordinator.TournamentEligibility =
+    stage6Coordinator?.evaluateTournamentEligibility(save, offer)
+      ?: Stage6MonthCoordinator.TournamentEligibility(false, false, "Unavailable.")
 
   fun canEnterTournamentOffer(save: SaveGame, offer: TournamentOffer): Pair<Boolean, String?> =
     stage6Coordinator?.canEnterTournament(save, offer) ?: (false to "Unavailable.")
@@ -1820,6 +1833,58 @@ class MainViewModel(
       is Stage6MonthCoordinator.EnterTournamentResult.Blocked ->
         _uiState.update { it.copy(tournamentError = res.reason) }
       is Stage6MonthCoordinator.EnterTournamentResult.Entered -> {
+        viewModelScope.launch {
+          _uiState.update { it.copy(isSimulatingMonth = true, tournamentError = null) }
+          when (val wr = saveRepository.writeSave(res.updatedSave)) {
+            is SaveWriteResult.Success ->
+              _uiState.update {
+                it.copy(
+                  activeSave = res.updatedSave,
+                  saveStatus = SaveUiStatus.Available,
+                  isSimulatingMonth = false,
+                  tournamentError = null,
+                )
+              }
+            is SaveWriteResult.Failure ->
+              _uiState.update { it.copy(isSimulatingMonth = false, tournamentError = wr.reason) }
+            is SaveWriteResult.ConfirmationRequiredForDamagedSave ->
+              _uiState.update { it.copy(isSimulatingMonth = false, tournamentError = "Could not update save file.") }
+          }
+        }
+      }
+    }
+  }
+
+  fun onSneakIntoTournament(offer: TournamentOffer) {
+    val state = _uiState.value
+    val currentSave = state.activeSave ?: return
+    val coordinator = stage6Coordinator ?: return
+    if (state.isSimulatingMonth) return
+
+    when (val res = coordinator.sneakIntoTournament(currentSave, offer, currentUtcIsoTimestamp())) {
+      is Stage6MonthCoordinator.SneakTournamentResult.Blocked ->
+        _uiState.update { it.copy(tournamentError = res.reason) }
+      is Stage6MonthCoordinator.SneakTournamentResult.Caught -> {
+        viewModelScope.launch {
+          _uiState.update { it.copy(isSimulatingMonth = true, tournamentError = null) }
+          when (val wr = saveRepository.writeSave(res.updatedSave)) {
+            is SaveWriteResult.Success ->
+              _uiState.update {
+                it.copy(
+                  activeSave = res.updatedSave,
+                  saveStatus = SaveUiStatus.Available,
+                  isSimulatingMonth = false,
+                  tournamentError = res.message,
+                )
+              }
+            is SaveWriteResult.Failure ->
+              _uiState.update { it.copy(isSimulatingMonth = false, tournamentError = wr.reason) }
+            is SaveWriteResult.ConfirmationRequiredForDamagedSave ->
+              _uiState.update { it.copy(isSimulatingMonth = false, tournamentError = "Could not update save file.") }
+          }
+        }
+      }
+      is Stage6MonthCoordinator.SneakTournamentResult.Entered -> {
         viewModelScope.launch {
           _uiState.update { it.copy(isSimulatingMonth = true, tournamentError = null) }
           when (val wr = saveRepository.writeSave(res.updatedSave)) {

@@ -79,6 +79,8 @@ import com.example.domain.model.TournamentDayMode
 import com.example.domain.model.TournamentOffer
 import com.example.domain.model.TrainingIntensity
 import com.example.domain.model.TrialOpportunity
+import com.example.domain.model.TrophyEntry
+import com.example.domain.model.TrophyKind
 import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
@@ -843,6 +845,41 @@ data class TournamentOfferDto(
 }
 
 @JsonClass(generateAdapter = true)
+data class TrophyEntryDto(
+  val id: String,
+  val kind: String,
+  val tournamentName: String,
+  val monthYear: String,
+  val age: Int,
+  val team: String,
+  val averageRating: Double? = null,
+) {
+  fun toDomain(): TrophyEntry =
+    TrophyEntry(
+      id = id,
+      kind = TrophyKind.valueOf(kind),
+      tournamentName = tournamentName,
+      monthYear = monthYear,
+      age = age,
+      team = team,
+      averageRating = averageRating,
+    )
+
+  companion object {
+    fun fromDomain(domain: TrophyEntry): TrophyEntryDto =
+      TrophyEntryDto(
+        id = domain.id,
+        kind = domain.kind.name,
+        tournamentName = domain.tournamentName,
+        monthYear = domain.monthYear,
+        age = domain.age,
+        team = domain.team,
+        averageRating = domain.averageRating,
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
 data class ActiveTournamentStateDto(
   val id: String,
   val name: String,
@@ -856,6 +893,7 @@ data class ActiveTournamentStateDto(
   val wonTrophy: Boolean = false,
   val finished: Boolean = false,
   val lastDaySummary: String? = null,
+  val teamName: String = "",
 ) {
   fun toDomain(): ActiveTournamentState =
     ActiveTournamentState(
@@ -871,6 +909,7 @@ data class ActiveTournamentStateDto(
       wonTrophy = wonTrophy,
       finished = finished,
       lastDaySummary = lastDaySummary,
+      teamName = teamName,
     )
 
   companion object {
@@ -888,6 +927,7 @@ data class ActiveTournamentStateDto(
         wonTrophy = domain.wonTrophy,
         finished = domain.finished,
         lastDaySummary = domain.lastDaySummary,
+        teamName = domain.teamName,
       )
   }
 }
@@ -2023,6 +2063,8 @@ data class SaveGameDto(
   val matchFeedSpeed: Int = 1,
   // Prompt 13
   val proCareer: ProCareerStateDto? = null,
+  // Prompt 14
+  val trophies: List<TrophyEntryDto> = emptyList(),
 ) {
   fun toDomain(): SaveGame =
     SaveGame(
@@ -2081,6 +2123,7 @@ data class SaveGameDto(
       clubWheelCompleted = clubWheelCompleted,
       matchFeedSpeed = matchFeedSpeed,
       proCareer = proCareer?.toDomain(),
+      trophies = trophies.map { it.toDomain() },
     )
 
   companion object {
@@ -2140,6 +2183,7 @@ data class SaveGameDto(
         clubWheelCompleted = domain.clubWheelCompleted,
         matchFeedSpeed = domain.matchFeedSpeed,
         proCareer = domain.proCareer?.let { ProCareerStateDto.fromDomain(it) },
+        trophies = domain.trophies.map { TrophyEntryDto.fromDomain(it) },
       )
   }
 }

@@ -300,4 +300,16 @@
     <string name="label_pro_summary_goals">Goals</string>
     <string name="label_pro_summary_assists">Assists</string>
     <string name="label_pro_summary_pro_matches">Pro matches</string>
+    <string name="screen_trophies_title">Trophies</string>
+    <string name="action_trophies">Trophies</string>
+    <string name="label_no_trophies_yet">No trophies yet</string>
+    <string name="label_trophy_champion">Champion</string>
+    <string name="label_trophy_runner_up">Runner-up</string>
+    <string name="label_trophy_avg_rating_format">Avg rating %1$.1f</string>
+    <string name="label_trophy_avg_rating_none">Avg rating —</string>
+    <string name="label_trophy_meta_format">%1$s · Age %2$d · %3$s</string>
+    <string name="content_desc_trophy_cup">Trophy cup icon</string>
+    <string name="content_desc_runner_up_medal">Runner-up medal icon</string>
+    <string name="action_sneak_in">Sneak in</string>
+    <string name="label_tournament_sneak_hint">35% chance of being caught (trust -12)</string>
 </resources>

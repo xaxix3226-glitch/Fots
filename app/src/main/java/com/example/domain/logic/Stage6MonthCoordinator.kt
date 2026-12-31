@@ -53,6 +53,8 @@ import com.example.domain.model.TournamentCatalog
 import com.example.domain.model.TournamentDayMode
 import com.example.domain.model.TournamentOffer
 import com.example.domain.model.TrainingIntensity
+import com.example.domain.model.TrophyEntry
+import com.example.domain.model.TrophyKind
 import com.example.domain.model.valueOf
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -87,15 +89,24 @@ class Stage6MonthCoordinator(
     savedAtIso: String,
     rng: Random = Random.Default,
   ): SaveGame {
+    val isPro = save.signedProContract != null || save.proCareer != null
     var updated =
       if (save.offersInitializedForDate == save.player.gameDate) {
-        save
+        if (isPro && save.tournamentOffers.isNotEmpty()) {
+          save.copy(
+            schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+            savedAtIso = savedAtIso,
+            tournamentOffers = emptyList(),
+          )
+        } else {
+          save
+        }
       } else {
         save.copy(
           schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
           savedAtIso = savedAtIso,
-          tournamentOffers = rollTournamentOffers(rng),
-          jobOffers = rollJobOffers(save.player, rng),
+          tournamentOffers = if (isPro) emptyList() else rollTournamentOffers(rng),
+          jobOffers = if (isPro) emptyList() else rollJobOffers(save.player, rng),
           offersInitializedForDate = save.player.gameDate,
         )
       }
@@ -128,22 +139,72 @@ class Stage6MonthCoordinator(
     return eligible.shuffled(rng).take(count).map { it.id }
   }
 
-  fun canEnterTournament(save: SaveGame, offer: TournamentOffer): Pair<Boolean, String?> {
-    val player = save.player
-    if (player.injuries.any { it.daysRemaining > 0 }) return false to "Cannot enter while injured."
-    if (player.age < SCHOOL_END_AGE && save.tournamentsBlockedBySchool) {
-      return false to "School below 40 blocks tournaments until 45."
+  data class TournamentEligibility(
+    val canEnterFreely: Boolean,
+    val canSneakIn: Boolean,
+    val reason: String? = null,
+  )
+
+  fun evaluateTournamentEligibility(save: SaveGame, offer: TournamentOffer): TournamentEligibility {
+    if (save.signedProContract != null || save.proCareer != null) {
+      return TournamentEligibility(
+        canEnterFreely = false,
+        canSneakIn = false,
+        reason = "No new tournaments after signing a pro contract.",
+      )
     }
-    if (save.activeTournament != null) return false to "Finish your current tournament first."
+    val player = save.player
+    if (player.injuries.any { it.daysRemaining > 0 }) {
+      return TournamentEligibility(false, false, "Cannot enter while injured.")
+    }
+    if (player.age < SCHOOL_END_AGE && save.tournamentsBlockedBySchool) {
+      return TournamentEligibility(false, false, "School below 40 blocks tournaments until 45.")
+    }
+    if (save.activeTournament != null) {
+      return TournamentEligibility(false, false, "Finish your current tournament first.")
+    }
     val canPay = player.money >= offer.entryFee
     val strugglingSponsorEligible = player.familyWealth == FamilyWealth.STRUGGLING && player.reputation >= 10
-    if (!canPay && !strugglingSponsorEligible) return false to "Not enough money for entry fee."
-    return true to null
+    if (!canPay && !strugglingSponsorEligible) {
+      return TournamentEligibility(false, false, "Not enough money for entry fee.")
+    }
+
+    val effectiveTier =
+      stage7Engine?.getClub(save)?.tier?.toAcademyTier()
+        ?: player.academyTier
+        ?: AcademyTier.NONE
+    if (effectiveTier == AcademyTier.NONE || effectiveTier == AcademyTier.HOME_TEAM) {
+      return TournamentEligibility(canEnterFreely = true, canSneakIn = false, reason = null)
+    }
+
+    val trustTooLow = save.coachTrust < 40
+    val redEnergy = EnergyBand.fromEnergy(player.energy) == EnergyBand.RED
+    if (!trustTooLow && !redEnergy) {
+      return TournamentEligibility(canEnterFreely = true, canSneakIn = false, reason = null)
+    }
+    val reason =
+      when {
+        trustTooLow && redEnergy -> "Coach refused: trust is below 40 and energy is red."
+        trustTooLow -> "Coach refused: trust must be 40 or higher."
+        else -> "Coach refused: energy is red."
+      }
+    return TournamentEligibility(canEnterFreely = false, canSneakIn = true, reason = reason)
+  }
+
+  fun canEnterTournament(save: SaveGame, offer: TournamentOffer): Pair<Boolean, String?> {
+    val eligibility = evaluateTournamentEligibility(save, offer)
+    return eligibility.canEnterFreely to eligibility.reason
   }
 
   sealed interface EnterTournamentResult {
     data class Entered(val updatedSave: SaveGame, val paidByCoach: Boolean) : EnterTournamentResult
     data class Blocked(val reason: String) : EnterTournamentResult
+  }
+
+  sealed interface SneakTournamentResult {
+    data class Entered(val updatedSave: SaveGame, val paidByCoach: Boolean) : SneakTournamentResult
+    data class Caught(val updatedSave: SaveGame, val message: String) : SneakTournamentResult
+    data class Blocked(val reason: String) : SneakTournamentResult
   }
 
   fun enterTournament(
@@ -152,9 +213,57 @@ class Stage6MonthCoordinator(
     savedAtIso: String,
     rng: Random = Random.Default,
   ): EnterTournamentResult {
-    val (ok, reason) = canEnterTournament(save, offer)
-    if (!ok) return EnterTournamentResult.Blocked(reason ?: "Cannot enter tournament.")
+    val eligibility = evaluateTournamentEligibility(save, offer)
+    if (!eligibility.canEnterFreely) {
+      return EnterTournamentResult.Blocked(eligibility.reason ?: "Cannot enter tournament.")
+    }
+    return enterTournamentInternal(save, offer, savedAtIso, rng)
+  }
 
+  fun sneakIntoTournament(
+    save: SaveGame,
+    offer: TournamentOffer,
+    savedAtIso: String,
+    rng: Random = Random.Default,
+  ): SneakTournamentResult {
+    val eligibility = evaluateTournamentEligibility(save, offer)
+    if (!eligibility.canSneakIn) {
+      return if (eligibility.canEnterFreely) {
+        when (val res = enterTournamentInternal(save, offer, savedAtIso, rng)) {
+          is EnterTournamentResult.Entered -> SneakTournamentResult.Entered(res.updatedSave, res.paidByCoach)
+          is EnterTournamentResult.Blocked -> SneakTournamentResult.Blocked(res.reason)
+        }
+      } else {
+        SneakTournamentResult.Blocked(eligibility.reason ?: "Cannot sneak into tournament.")
+      }
+    }
+
+    if (rng.nextDouble() < SNEAK_CAUGHT_CHANCE) {
+      val nextTrust = (save.coachTrust - SNEAK_TRUST_PENALTY).coerceIn(0, 100)
+      val message = "Caught sneaking into ${offer.name}! Entry blocked and coach trust -$SNEAK_TRUST_PENALTY."
+      val updatedSave =
+        save.copy(
+          schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+          savedAtIso = savedAtIso,
+          coachTrust = nextTrust,
+          tournamentOffers = save.tournamentOffers.filterNot { it.id == offer.id },
+          scoutNotices = (save.scoutNotices + message).takeLast(12),
+        )
+      return SneakTournamentResult.Caught(updatedSave, message)
+    }
+
+    return when (val res = enterTournamentInternal(save, offer, savedAtIso, rng)) {
+      is EnterTournamentResult.Entered -> SneakTournamentResult.Entered(res.updatedSave, res.paidByCoach)
+      is EnterTournamentResult.Blocked -> SneakTournamentResult.Blocked(res.reason)
+    }
+  }
+
+  private fun enterTournamentInternal(
+    save: SaveGame,
+    offer: TournamentOffer,
+    savedAtIso: String,
+    rng: Random,
+  ): EnterTournamentResult {
     val player = save.player
     val coachEligible = player.familyWealth == FamilyWealth.STRUGGLING && player.reputation >= 10
     val coachPays = coachEligible && rng.nextDouble() < 0.20
@@ -172,6 +281,7 @@ class Stage6MonthCoordinator(
         entryFee = offer.entryFee,
         paidByCoach = coachPays,
         seed = rng.nextLong(),
+        teamName = tournamentTeamName(player),
       )
     return EnterTournamentResult.Entered(
       updatedSave =
@@ -361,12 +471,40 @@ class Stage6MonthCoordinator(
       )
 
     val trophyEarned = if (won && tournament.isFinal) 1 else 0
+    val newTrophyEntry =
+      when {
+        won && tournament.isFinal ->
+          TrophyEntry(
+            id = "${tournament.id}_${tournament.seed}_${player.gameDate}_${save.trophies.size}",
+            kind = TrophyKind.TROPHY,
+            tournamentName = tournament.name,
+            monthYear = GameCalendar.formatMonthYear(player.gameDate),
+            age = player.age,
+            team = tournament.teamName.ifBlank { tournamentTeamName(player) },
+            averageRating = updatedRatings.takeIf { it.isNotEmpty() }?.average(),
+          )
+        !won && tournament.isFinal ->
+          TrophyEntry(
+            id = "${tournament.id}_${tournament.seed}_${player.gameDate}_${save.trophies.size}",
+            kind = TrophyKind.MEDAL,
+            tournamentName = tournament.name,
+            monthYear = GameCalendar.formatMonthYear(player.gameDate),
+            age = player.age,
+            team = tournament.teamName.ifBlank { tournamentTeamName(player) },
+            averageRating = updatedRatings.takeIf { it.isNotEmpty() }?.average(),
+          )
+        else -> null
+      }
+    val updatedTrophies =
+      if (newTrophyEntry != null) listOf(newTrophyEntry) + save.trophies else save.trophies
+
     return save.copy(
       schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
       savedAtIso = savedAtIso,
       player = player,
       activeTournament = updatedTournament,
       totalTrophiesWon = save.totalTrophiesWon + trophyEarned,
+      trophies = updatedTrophies,
     )
   }
 
@@ -1076,6 +1214,7 @@ class Stage6MonthCoordinator(
         money = nextMoney,
       )
 
+    val isPro = save.signedProContract != null || save.proCareer != null
     var endSave =
       save.copy(
         schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
@@ -1085,8 +1224,8 @@ class Stage6MonthCoordinator(
         recentMatchRatings = nextRecentRatings,
         daysSinceLastMatch = nextDaysSinceMatch,
         tournamentsBlockedBySchool = nextBlocked,
-        tournamentOffers = rollTournamentOffers(rng),
-        jobOffers = rollJobOffers(player, rng),
+        tournamentOffers = if (isPro) emptyList() else rollTournamentOffers(rng),
+        jobOffers = if (isPro) emptyList() else rollJobOffers(player, rng),
         offersInitializedForDate = advance.nextIsoDate,
         activeMonthRun = null,
       )
@@ -1216,6 +1355,11 @@ class Stage6MonthCoordinator(
 
   companion object {
     const val EFFECT_FAST_LEARNER: String = "better_school_progress"
+    const val SNEAK_CAUGHT_CHANCE: Double = 0.35
+    const val SNEAK_TRUST_PENALTY: Int = 12
+
+    fun tournamentTeamName(player: Player): String =
+      if (player.hometown.isNotBlank()) "${player.hometown} Street XI" else "Street XI"
 
     fun allowanceFor(wealth: FamilyWealth): Long =
       when (wealth) {

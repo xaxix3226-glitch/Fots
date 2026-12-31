@@ -143,6 +143,29 @@ data class TournamentOffer(
   val runnerUpPrize: Long get() = entryFee
 }
 
+enum class TrophyKind {
+  TROPHY,
+  MEDAL,
+}
+
+data class TrophyEntry(
+  val id: String,
+  val kind: TrophyKind,
+  val tournamentName: String,
+  val monthYear: String,
+  val age: Int,
+  val team: String,
+  val averageRating: Double? = null,
+) {
+  init {
+    require(id.isNotBlank()) { "id must not be blank" }
+    require(tournamentName.isNotBlank()) { "tournamentName must not be blank" }
+    require(monthYear.isNotBlank()) { "monthYear must not be blank" }
+    require(team.isNotBlank()) { "team must not be blank" }
+    require(age >= 12) { "age must be >= 12, got $age" }
+  }
+}
+
 data class ActiveTournamentState(
   val id: String,
   val name: String,
@@ -156,6 +179,7 @@ data class ActiveTournamentState(
   val wonTrophy: Boolean = false,
   val finished: Boolean = false,
   val lastDaySummary: String? = null,
+  val teamName: String = "",
 ) {
   val isFinal: Boolean get() = currentDay >= totalDays
 }

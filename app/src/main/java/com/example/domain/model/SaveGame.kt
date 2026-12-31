@@ -1,6 +1,6 @@
 package com.example.domain.model
 
-const val CURRENT_SAVE_SCHEMA_VERSION: Int = 12
+const val CURRENT_SAVE_SCHEMA_VERSION: Int = 13
 
 data class SaveGame(
   val schemaVersion: Int = CURRENT_SAVE_SCHEMA_VERSION,
@@ -63,6 +63,8 @@ data class SaveGame(
   val matchFeedSpeed: Int = 1,
   // Prompt 13 persisted state
   val proCareer: ProCareerState? = null,
+  // Prompt 14 persisted state
+  val trophies: List<TrophyEntry> = emptyList(),
 ) {
   init {
     require(schemaVersion >= 1) { "schemaVersion must be >= 1, got $schemaVersion" }
