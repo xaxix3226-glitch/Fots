@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.domain.logic.CoreAttribute
 import com.example.domain.logic.KeyAttributes
 import com.example.domain.logic.Squad
 import com.example.domain.logic.Teammate
@@ -92,9 +93,13 @@ fun RelationshipsScreen(squad: Squad, coachTrust: Int, harmony: Int, onBack: () 
 @Composable
 private fun MateId(mate: Teammate) {
   StatLine("Age", mate.age.toString())
-  val key = KeyAttributes.forPosition(mate.position)
-  mate.attributes.forEach { (attribute, value) ->
-    StatLine(attribute.displayName, value.toString(), valueColor = attributeColor(value), marked = attribute in key)
+  val key = KeyAttributes.forPosition(mate.position).map { CoreAttribute.of(it) }.toSet()
+  CoreAttribute.entries.forEach { core ->
+    val values = core.members.mapNotNull { mate.attributes[it] }
+    if (values.isNotEmpty()) {
+      val value = values.sum() / values.size
+      StatLine(core.displayName, value.toString(), valueColor = attributeColor(value), marked = core in key)
+    }
   }
 }
 

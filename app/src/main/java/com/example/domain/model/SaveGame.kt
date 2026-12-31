@@ -70,6 +70,7 @@ data class SaveGame(
   val careerTally: PlayerTally = PlayerTally(),
   val seasonHistory: List<SeasonRecord> = emptyList(),
   val academyLeague: AcademyLeague? = null,
+  val attributeBaseline: AttributeBaseline? = null,
   val shopState: ShopState = ShopState(),
   val relationships: RelationshipState = RelationshipState(),
   val inbox: InboxState = InboxState(),

@@ -428,7 +428,10 @@ class MatchEngine(
     choice: MomentChoice,
     form: FormLevel,
   ): Int {
-    val attrValue = player.attributes.valueOf(choice.attribute)?.value ?: 1
+    val moment = state.schedule.getOrNull(state.currentIndex)
+    val attrValue =
+      if (moment != null && moment.momentId !in momentById) CoreAttribute.of(choice.attribute).level(player.attributes)
+      else player.attributes.valueOf(choice.attribute)?.value ?: 1
     val modeOffset = state.dayMode?.successOffset ?: 0
     val hasBigGame = hasSkillEffect(player, EFFECT_BIG_GAME)
     val bigGameBonus = if (state.isFinal && hasBigGame) 8 else 0
@@ -556,6 +559,14 @@ class MatchEngine(
     val outcomeText = if (succeeded) moment.successText else moment.failureText
     newLogs.add(MatchLogEntry(scheduled.minute, "${moment.situation} — ${choice.label}: $outcomeText", tone = if (succeeded) 1 else -1))
 
+    // Your pass creates the chance; a teammate still has to score it.
+    val teammateMissed =
+      randomMoments && succeeded && scheduled.isBig && !workingState.positionGroup.isDefensive &&
+        moment.id !in momentById && MomentGenerator.isAssist(moment.id, choice.label) &&
+        Random(workingState.seed xor ((workingState.currentIndex + 1L) * 0x46494E49L)).nextDouble() >=
+          (0.55 + 0.02 * (workingState.teamStrength - workingState.opponentStrength)).coerceIn(0.35, 0.75)
+    if (teammateMissed) newLogs.add(MatchLogEntry(scheduled.minute, "Lovely ball, but your teammate misses."))
+
     // Rating: generated moments score by what you actually did, older ones by difficulty.
     var action: MatchAction? = null
     var redCard = false
@@ -575,6 +586,7 @@ class MatchEngine(
           attribute = choice.attribute,
           createsChance = createsChance(workingState, moment.id, choice.label, succeeded),
         )
+      if (teammateMissed) action = MatchAction.BIG_CHANCE_CREATED
       val before = workingState.momentRatingDeltas.count { it.action == action?.name }
       ratingDelta = action?.points(before) ?: 0.0
       if (redCard) ratingDelta += RED_CARD_POINTS
@@ -621,7 +633,7 @@ class MatchEngine(
 
     // Goal & assist impact for big moments
     if (scheduled.isBig) {
-      if (succeeded && !workingState.positionGroup.isDefensive) {
+      if (succeeded && !workingState.positionGroup.isDefensive && !teammateMissed) {
         teamGoals += 1
         newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalFor, tone = 1))
         val isGenerated = moment.id !in momentById

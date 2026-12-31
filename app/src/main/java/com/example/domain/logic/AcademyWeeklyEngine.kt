@@ -365,7 +365,7 @@ object AcademyWeeklyEngine {
         val nextHappiness = (playerAfterMonthStart.happiness - happinessDecay).coerceIn(0, 100)
         playerAfterMonthStart =
           playerAfterMonthStart.copy(
-            school = nextSchool,
+            school = SchoolRules.next(player.school, nextSchool),
             happiness = nextHappiness,
           )
         baseAccumulator.copy(monthStartApplied = true)
@@ -780,7 +780,7 @@ object AcademyWeeklyEngine {
         // Study in weekly academy mode costs 0 energy.
         currentSave.copy(
           savedAtIso = savedAtIso,
-          player = player.copy(school = wholeSchool),
+          player = player.copy(school = SchoolRules.next(player.school, wholeSchool)),
           schoolFractionCarry = newCarry,
           activeAcademyWeekRun = run.copy(nextDayIndex = dayIdx + 1, stepCounter = run.stepCounter + 1),
         )

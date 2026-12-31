@@ -1,6 +1,7 @@
 package com.example.data.json
 
 import com.example.domain.model.AcademyLeague
+import com.example.domain.model.AttributeBaseline
 import com.example.domain.model.AcademyWeeklyState
 import com.example.domain.model.AcademyMonthAccumulator
 import com.example.domain.model.ActiveAcademyWeekRun
@@ -2306,6 +2307,7 @@ data class SaveGameDto(
   val careerTally: PlayerTally = PlayerTally(),
   val seasonHistory: List<SeasonRecord> = emptyList(),
   val academyLeague: AcademyLeague? = null,
+  val attributeBaseline: AttributeBaseline? = null,
   val shopState: ShopState = ShopState(),
   val relationships: RelationshipState = RelationshipState(),
   val inbox: InboxState = InboxState(),
@@ -2379,6 +2381,7 @@ data class SaveGameDto(
       careerTally = careerTally,
       seasonHistory = seasonHistory,
       academyLeague = academyLeague,
+      attributeBaseline = attributeBaseline,
       shopState = shopState,
       relationships = relationships,
       inbox = inbox,
@@ -2453,6 +2456,7 @@ data class SaveGameDto(
         careerTally = domain.careerTally,
         seasonHistory = domain.seasonHistory,
         academyLeague = domain.academyLeague,
+        attributeBaseline = domain.attributeBaseline,
         shopState = domain.shopState,
         relationships = domain.relationships,
         inbox = domain.inbox,

@@ -5,6 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,16 +58,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.logic.CoreAttribute
 import com.example.domain.logic.KeyAttributes
-import com.example.domain.logic.MonthSimulator
-import com.example.domain.model.AttributeGroup
-import com.example.domain.model.AttributeKey
 import com.example.domain.model.Player
 import com.example.domain.model.PlayerTally
 import com.example.domain.model.Position
 import com.example.domain.model.SaveGame
 import com.example.domain.model.TrophyKind
-import com.example.domain.model.valueOf
 import com.example.ui.theme.DeltaPositive
 import com.example.ui.theme.NavyOutlineSubtle
 import java.util.Locale
@@ -76,18 +75,12 @@ private enum class ProfileTab(val title: String) {
   HONOURS("Honours"),
 }
 
-private data class AttributeSection(val title: String, val accent: Color, val groups: List<AttributeGroup>)
-
-private val SECTIONS =
-  listOf(
-    AttributeSection("Goalkeeping", Color(0xFF2DD4BF), listOf(AttributeGroup.GOALKEEPING)),
-    AttributeSection(
-      "Technical",
-      Color(0xFFF28B82),
-      listOf(AttributeGroup.BALL_CONTROL, AttributeGroup.PASSING_AND_SET_PIECES, AttributeGroup.ATTACKING, AttributeGroup.DEFENDING),
-    ),
-    AttributeSection("Mental", Color(0xFFA78BFA), listOf(AttributeGroup.MENTALITY)),
-    AttributeSection("Physical", Color(0xFF60A5FA), listOf(AttributeGroup.SPEED, AttributeGroup.POWER_AND_FITNESS)),
+private val SECTION_COLORS =
+  mapOf(
+    "Goalkeeping" to Color(0xFF2DD4BF),
+    "Technical" to Color(0xFFF28B82),
+    "Mental" to Color(0xFFA78BFA),
+    "Physical" to Color(0xFF60A5FA),
   )
 
 /**
@@ -167,7 +160,7 @@ fun AttributesScreen(
           }
         }
         when (tab) {
-          ProfileTab.OVERVIEW -> Overview(player)
+          ProfileTab.OVERVIEW -> Overview(player, save)
           ProfileTab.CAREER -> Career(save)
           ProfileTab.HONOURS -> Honours(save)
         }
@@ -274,36 +267,46 @@ private fun PositionPitch(position: Position) {
 }
 
 @Composable
-private fun Overview(player: Player) {
+private fun Overview(player: Player, save: SaveGame?) {
   PositionPitch(player.position)
-  val visible = remember(player.position) { MonthSimulator.eligibleGroupsFor(player.position.isGoalkeeper) }
   var collapsed by remember { mutableStateOf(emptySet<String>()) }
   var highlightKeys by rememberSaveable { mutableStateOf(false) }
-  val keyAttributes = KeyAttributes.forPosition(player.position)
+  val keyAttributes = KeyAttributes.forPosition(player.position).map { CoreAttribute.of(it) }.toSet()
+  val baseline = save?.attributeBaseline?.values.orEmpty()
   OutlinedButton(
     onClick = { highlightKeys = !highlightKeys },
     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("profile_highlight_button"),
   ) {
     Text(if (highlightKeys) "Hide key attributes" else "Highlight key attributes for ${player.position.name}")
   }
-  SECTIONS.forEach { section ->
-    val keys = AttributeKey.entries.filter { it.group in section.groups && it.group in visible && player.attributes.valueOf(it) != null }
-    if (keys.isEmpty()) return@forEach
-    val open = section.title !in collapsed
+  Text(
+    "Small numbers show the change since the season began.",
+    style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+  )
+  SECTION_COLORS.forEach { (title, accent) ->
+    val cores =
+      CoreAttribute.entries.filter {
+        it.category == title &&
+          (player.position.isGoalkeeper || title != "Goalkeeping") &&
+          it.exact(player.attributes) != null
+      }
+    if (cores.isEmpty()) return@forEach
+    val open = title !in collapsed
     ProfileCard {
       Row(
         modifier =
           Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp)
-            .clickable { collapsed = if (open) collapsed + section.title else collapsed - section.title }
-            .testTag("career_attr_group_${section.title.lowercase()}"),
+            .clickable { collapsed = if (open) collapsed + title else collapsed - title }
+            .testTag("career_attr_group_${title.lowercase()}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Box(modifier = Modifier.width(4.dp).height(22.dp).background(section.accent))
+        Box(modifier = Modifier.width(4.dp).height(22.dp).background(accent))
         Text(
-          text = section.title,
+          text = title,
           style = MaterialTheme.typography.titleMedium,
           color = MaterialTheme.colorScheme.onSurface,
           modifier = Modifier.weight(1f),
@@ -316,13 +319,22 @@ private fun Overview(player: Player) {
         )
       }
       if (open) {
-        keys.forEach { key ->
-          val value = player.attributes.valueOf(key)?.value ?: 1
+        cores.forEach { core ->
+          val exact = core.exact(player.attributes) ?: 1.0
+          val change = baseline[core.name]?.let { exact - it } ?: 0.0
+          val changeText =
+            when {
+              change >= 0.005 -> "▲" + String.format(Locale.US, "%.2f", change) + "  "
+              change <= -0.005 -> "▼" + String.format(Locale.US, "%.2f", -change) + "  "
+              else -> ""
+            }
           StatLine(
-            key.displayName,
-            value.toString(),
-            valueColor = attributeColor(value),
-            marked = highlightKeys && key in keyAttributes,
+            core.displayName,
+            String.format(Locale.US, "%.2f", exact),
+            valueColor = attributeColor(exact.toInt()),
+            marked = highlightKeys && core in keyAttributes,
+            change = changeText,
+            changeColor = if (change < 0) Color(0xFFF87171) else DeltaPositive,
           )
         }
       }
@@ -331,7 +343,14 @@ private fun Overview(player: Player) {
 }
 
 @Composable
-internal fun StatLine(label: String, value: String, valueColor: Color? = null, marked: Boolean = false) {
+internal fun StatLine(
+  label: String,
+  value: String,
+  valueColor: Color? = null,
+  marked: Boolean = false,
+  change: String = "",
+  changeColor: Color = Color.Unspecified,
+) {
   val background = if (marked) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
   Row(
     modifier = Modifier.fillMaxWidth().background(background).padding(horizontal = if (marked) 6.dp else 0.dp),
@@ -342,7 +361,11 @@ internal fun StatLine(label: String, value: String, valueColor: Color? = null, m
       text = if (marked) "★ $label" else label,
       style = MaterialTheme.typography.bodyLarge,
       color = if (marked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.weight(1f),
     )
+    if (change.isNotEmpty()) {
+      Text(text = change, style = MaterialTheme.typography.bodySmall, color = changeColor)
+    }
     Text(
       text = value,
       style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -375,34 +398,55 @@ private fun CardTitle(text: String) {
 @Composable
 private fun Career(save: SaveGame?) {
   if (save == null) return
-  ProfileCard {
-    CardTitle("Career summary")
-    TallyLines(save.careerTally)
-    if (save.bestMatchRating > 0.0) {
-      StatLine("Best match rating", String.format(Locale.US, "%.1f", save.bestMatchRating))
+  var selected by rememberSaveable { mutableStateOf("All time") }
+  val options = listOf("All time", "This season") + save.seasonHistory.map { it.label }.distinct()
+  Row(
+    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    options.forEach { option ->
+      FilterChip(
+        selected = option == selected,
+        onClick = { selected = option },
+        label = { Text(option) },
+        modifier = Modifier.testTag("career_filter_${option.replace(' ', '_')}"),
+      )
     }
   }
-  ProfileCard {
-    CardTitle("This season")
-    TallyLines(save.seasonTally)
-  }
-  if (save.seasonHistory.isNotEmpty()) {
-    ProfileCard {
-      CardTitle("Career history")
-      save.seasonHistory.forEach { season ->
-        StatLine(
-          "${season.label} · ${season.team}",
-          "${season.tally.appearances} apps · ${season.tally.goals}G ${season.tally.assists}A",
-        )
+  when (selected) {
+    "All time" -> {
+      ProfileCard {
+        CardTitle("Career summary")
+        TallyLines(save.careerTally)
+        if (save.bestMatchRating > 0.0) {
+          StatLine("Best match rating", String.format(Locale.US, "%.1f", save.bestMatchRating))
+        }
+      }
+      if (save.seasonHistory.isNotEmpty()) {
+        ProfileCard {
+          CardTitle("Career history")
+          save.seasonHistory.forEach { season ->
+            StatLine(
+              "${season.label} · ${season.team}",
+              "${season.tally.appearances} apps · ${season.tally.goals}G ${season.tally.assists}A",
+            )
+          }
+        }
       }
     }
-  }
-  save.seasonHistory.forEach { season ->
-    ProfileCard {
-      CardTitle("${season.label} · ${season.team} · Age ${season.age}")
-      TallyLines(season.tally)
-      season.awards.forEach { Text("Award: $it", style = MaterialTheme.typography.bodyMedium, color = DeltaPositive) }
-    }
+    "This season" ->
+      ProfileCard {
+        CardTitle("This season")
+        TallyLines(save.seasonTally)
+      }
+    else ->
+      save.seasonHistory.filter { it.label == selected }.forEach { season ->
+        ProfileCard {
+          CardTitle("${season.label} · ${season.team} · Age ${season.age}")
+          TallyLines(season.tally)
+          season.awards.forEach { Text("Award: $it", style = MaterialTheme.typography.bodyMedium, color = DeltaPositive) }
+        }
+      }
   }
 }
 

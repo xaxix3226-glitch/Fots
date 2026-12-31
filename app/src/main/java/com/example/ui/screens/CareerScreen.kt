@@ -476,6 +476,8 @@ fun CareerScreen(
           }
         }
 
+        HomeHeader(save = save, onAllAttributes = onAttributesClicked, enabled = !isBusy)
+
         // Player identity & calendar card
         Surface(
           shape = MaterialTheme.shapes.large,

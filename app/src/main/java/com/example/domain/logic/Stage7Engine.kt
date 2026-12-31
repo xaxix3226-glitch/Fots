@@ -235,6 +235,8 @@ class Stage7Engine(
   fun hasScoutMagnet(player: Player): Boolean =
     player.specialSkills.any { skillById[it]?.effectId == EFFECT_SCOUT_MAGNET }
 
+  private val SCOUT_RARITY = 0.4
+
   fun rollScoutEncounter(
     save: SaveGame,
     isTournament: Boolean,
@@ -248,7 +250,8 @@ class Stage7Engine(
         isTournament = isTournament,
         hasScoutMagnet = hasScoutMagnet(player),
       )
-    if (rng.nextDouble() >= chance) {
+    // Scouts turn up less often than the visibility odds alone would give.
+    if (rng.nextDouble() >= chance * SCOUT_RARITY) {
       return ScoutRollOutcome(scouted = false, passed = false)
     }
 
@@ -423,7 +426,9 @@ class Stage7Engine(
           !isOnCooldown(it.id, player.gameDate, cooldowns)
       }
     if (eligible.isEmpty()) return emptyList()
-    val count = rng.nextInt(0, 4).coerceAtMost(eligible.size) // 0..3 monthly
+    // Most months have no open trial; now and then one, rarely two.
+    val roll = rng.nextInt(100)
+    val count = (if (roll < 75) 0 else if (roll < 95) 1 else 2).coerceAtMost(eligible.size)
     val costOptions = listOf(0L, 25L, 50L, 75L, 100L)
     return eligible.shuffled(rng).take(count).mapIndexed { idx, club ->
       TrialOpportunity(

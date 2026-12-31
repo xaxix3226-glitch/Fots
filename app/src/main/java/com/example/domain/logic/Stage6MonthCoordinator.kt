@@ -631,7 +631,7 @@ class Stage6MonthCoordinator(
             player.copy(
               attributes = attrsAfterAcademy,
               energy = recoveredEnergy,
-              school = nextSchool,
+              school = SchoolRules.next(player.school, nextSchool),
               happiness = nextHappiness,
             ),
           trainingPlan = plan,
@@ -794,7 +794,7 @@ class Stage6MonthCoordinator(
               player =
                 player.copy(
                   energy = (player.energy - 2).coerceIn(0, 100),
-                  school = wholeSchool,
+                  school = SchoolRules.next(player.school, wholeSchool),
                 ),
               schoolFractionCarry = newCarry,
               activeMonthRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),

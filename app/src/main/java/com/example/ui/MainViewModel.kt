@@ -3,6 +3,8 @@ package com.example.ui
 import com.example.domain.logic.AcademyLeagueTable
 import com.example.domain.model.AcademyLeague
 import com.example.domain.logic.Squad
+import com.example.domain.logic.CoreAttribute
+import com.example.domain.logic.withSeasonBaseline
 import com.example.domain.logic.SquadBuilder
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -1117,8 +1119,10 @@ class MainViewModel(
   }
 
   fun onOpenAttributes() {
-    if (_uiState.value.activeSave == null) return
-    _uiState.update { it.copy(currentRoute = AppRoute.ATTRIBUTES, careerError = null) }
+    val save = _uiState.value.activeSave ?: return
+    val prepared = save.withSeasonBaseline()
+    _uiState.update { it.copy(activeSave = prepared, currentRoute = AppRoute.ATTRIBUTES, careerError = null) }
+    if (prepared !== save) viewModelScope.launch { saveRepository.writeSave(prepared) }
   }
 
   fun onOpenTournaments() {
@@ -1392,7 +1396,7 @@ class MainViewModel(
   }
 
   fun getChoiceStats(save: SaveGame, moment: MatchMoment): List<Int> =
-    moment.choices.map { save.player.attributes.valueOf(it.attribute)?.value ?: 1 }
+    moment.choices.map { CoreAttribute.of(it.attribute).level(save.player.attributes) }
 
   fun onPlanSlotChanged(index: Int, slot: PlanSlot) {
     val currentSave = _uiState.value.activeSave ?: return
@@ -1501,8 +1505,9 @@ class MainViewModel(
 
   fun onPlayMonthClicked() {
     val state = _uiState.value
-    val currentSave = state.activeSave ?: return
+    val currentSave = state.activeSave?.withSeasonBaseline() ?: return
     if (state.isSimulatingMonth) return
+    _uiState.update { it.copy(activeSave = currentSave) }
     val pro = currentSave.proCareer
     if (pro != null) {
       when {

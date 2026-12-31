@@ -871,7 +871,7 @@ private fun MomentDecisionCard(
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "${choice.attribute.displayName} ${choiceStats.getOrNull(idx) ?: "-"}/25 · $riskLabel",
+                text = "${com.example.domain.logic.CoreAttribute.of(choice.attribute).displayName} ${choiceStats.getOrNull(idx) ?: "-"}/25 · $riskLabel",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
