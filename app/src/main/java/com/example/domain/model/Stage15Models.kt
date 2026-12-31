@@ -1,5 +1,7 @@
 package com.example.domain.model
 
+import com.squareup.moshi.JsonClass
+
 val RIVAL_FIRST_NAMES: List<String> = listOf(
   "Thabo", "Liam", "Mateo", "Jonas", "Lucas", "Marco", "Pedro", "Diego",
   "Tiago", "Daan", "Chidi", "Kwame", "Sipho", "Jack", "Hugo", "Luca",

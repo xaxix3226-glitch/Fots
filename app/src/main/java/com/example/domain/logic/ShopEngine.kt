@@ -109,7 +109,7 @@ object ShopEngine {
         }
       }
 
-      ShopItemId.EQUIP_BALL ->
+      ShopItemId.EQUIPMENT_BALL ->
         if (shop.hasBall) {
           ShopItemStatus(item = item, canBuy = false, isOwned = true, disabledReason = "Owned")
         } else if (!canAfford) {
@@ -118,7 +118,7 @@ object ShopEngine {
           ShopItemStatus(item = item, canBuy = true)
         }
 
-      ShopItemId.EQUIP_CONES_AND_LADDER ->
+      ShopItemId.EQUIPMENT_CONES_AND_LADDER ->
         if (shop.hasConesAndLadder) {
           ShopItemStatus(item = item, canBuy = false, isOwned = true, disabledReason = "Owned")
         } else if (!canAfford) {
@@ -127,7 +127,7 @@ object ShopEngine {
           ShopItemStatus(item = item, canBuy = true)
         }
 
-      ShopItemId.EQUIP_RECOVERY_KIT ->
+      ShopItemId.EQUIPMENT_RECOVERY_KIT ->
         if (shop.hasRecoveryKit) {
           ShopItemStatus(item = item, canBuy = false, isOwned = true, disabledReason = "Owned")
         } else if (!canAfford) {
@@ -136,7 +136,7 @@ object ShopEngine {
           ShopItemStatus(item = item, canBuy = true)
         }
 
-      ShopItemId.EQUIP_PHYSIO_VISIT -> {
+      ShopItemId.EQUIPMENT_PHYSIO_VISIT -> {
         val activeInjuries = save.player.injuries.filter { it.daysRemaining > 0 }
         when {
           activeInjuries.isEmpty() ->
@@ -187,19 +187,19 @@ object ShopEngine {
 
       ShopCategory.EQUIPMENT -> {
         when (item) {
-          ShopItemId.EQUIP_BALL -> {
+          ShopItemId.EQUIPMENT_BALL -> {
             updatedShop = updatedShop.copy(hasBall = true)
             feedback = "Bought Ball (+5% Train yourself progress)."
           }
-          ShopItemId.EQUIP_CONES_AND_LADDER -> {
+          ShopItemId.EQUIPMENT_CONES_AND_LADDER -> {
             updatedShop = updatedShop.copy(hasConesAndLadder = true)
             feedback = "Bought Cones and ladder (+10% speed Train yourself progress)."
           }
-          ShopItemId.EQUIP_RECOVERY_KIT -> {
+          ShopItemId.EQUIPMENT_RECOVERY_KIT -> {
             updatedShop = updatedShop.copy(hasRecoveryKit = true)
             feedback = "Bought Recovery kit (+3 energy on each rest day)."
           }
-          ShopItemId.EQUIP_PHYSIO_VISIT -> {
+          ShopItemId.EQUIPMENT_PHYSIO_VISIT -> {
             val nextInjuries =
               updatedPlayer.injuries.map { inj ->
                 if (inj.daysRemaining > 0 && !inj.physioUsed) {
