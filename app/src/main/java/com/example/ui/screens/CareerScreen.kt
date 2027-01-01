@@ -538,7 +538,7 @@ fun CareerScreen(
                 Text(
                   text =
                     if (currentClub != null) {
-                      "${currentClub.name} · ${currentClub.tier.name} · ${AgeGroup.forAge(player.age).displayName}"
+                      "${currentClub.name} · ${currentClub.tier.name} · ${save.effectivePlayingAgeGroup.displayName}"
                     } else {
                       startingPlace.ifBlank { stringResource(id = R.string.label_club_none) }
                     },

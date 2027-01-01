@@ -5,7 +5,7 @@ import com.squareup.moshi.JsonClass
 const val ACADEMY_WEEKS_PER_MONTH: Int = 4
 const val ACADEMY_DAYS_PER_WEEK: Int = 7
 const val ACADEMY_WEEKLY_TRAIN_ENERGY_COST: Int = 8
-const val ACADEMY_WEEKLY_REST_ENERGY_RESTORE: Int = 15
+const val ACADEMY_WEEKLY_REST_ENERGY_RESTORE: Int = 20
 const val ACADEMY_WEEKLY_INJURY_HEAL_PER_DAY: Double = MONTH_DURATION_DAYS.toDouble() / (ACADEMY_WEEKS_PER_MONTH * ACADEMY_DAYS_PER_WEEK).toDouble()
 const val ACADEMY_LIGHT_INJURY_CHANCE: Double = 0.0005
 const val ACADEMY_NORMAL_INJURY_CHANCE: Double = 0.001
@@ -17,9 +17,9 @@ enum class CoachTrainingIntensity(
   val energyCost: Int,
   val baseInjuryChance: Double,
 ) {
-  LIGHT("Light", 0.7, 5, ACADEMY_LIGHT_INJURY_CHANCE),
-  NORMAL("Normal", 1.0, 8, ACADEMY_NORMAL_INJURY_CHANCE),
-  HARD("Hard", 1.3, 12, ACADEMY_HARD_INJURY_CHANCE),
+  LIGHT("Light", 0.7, 3, ACADEMY_LIGHT_INJURY_CHANCE),
+  NORMAL("Normal", 1.0, 5, ACADEMY_NORMAL_INJURY_CHANCE),
+  HARD("Hard", 1.3, 7, ACADEMY_HARD_INJURY_CHANCE),
 }
 
 enum class AcademyDayOfWeek(
@@ -162,4 +162,7 @@ data class ActiveAcademyWeekRun(
   val pendingLeagueMatchId: String? = null,
   val pendingLeagueRoundIndex: Int? = null,
   val accumulator: AcademyMonthAccumulator,
+  val effortWeeklyApplied: Boolean = false,
+  val streetMatchesRemaining: Int = 0,
+  val challengesRemaining: Int = 0,
 )

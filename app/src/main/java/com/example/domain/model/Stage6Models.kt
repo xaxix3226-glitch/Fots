@@ -1,5 +1,7 @@
 package com.example.domain.model
 
+import com.squareup.moshi.JsonClass
+
 const val SCHOOL_END_AGE: Int = 18
 const val JOB_MIN_AGE: Int = 15
 const val FORM_DECAY_DAYS: Int = 90
@@ -226,6 +228,8 @@ data class ScheduledBgGoal(
   val minute: Int,
   val isFor: Boolean,
   val applied: Boolean = false,
+  val scorerName: String? = null,
+  val assisterName: String? = null,
 )
 
 data class MomentRatingEntry(
@@ -301,6 +305,34 @@ data class ActiveMatchState(
   val savesMade: Int = 0,
   val momentRatingDeltas: List<MomentRatingEntry> = emptyList(),
   val scheduledBgGoals: List<ScheduledBgGoal> = emptyList(),
+  val teamScorers: List<String> = emptyList(),
+  val teamAssisters: List<String> = emptyList(),
+  val oppScorers: List<String> = emptyList(),
+  val oppAssisters: List<String> = emptyList(),
+  val squad: List<RivalPlayer> = emptyList(),
+  val opponentSquad: List<RivalPlayer> = emptyList(),
+  val tightlyMarked: Boolean = false,
+  // Prompt 6: Substitutions & minutes played
+  val ageGroupAtStart: AgeGroup? = null,
+  val rollingSubsAllowed: Boolean = false,
+  val maxTeamSubs: Int = 5,
+  val teamSubsUsed: Int = 0,
+  val coachTrustAtStart: Int = 50,
+  val bigMatchNext: Boolean = false,
+  val baseEnergyCost: Int = 0,
+  val onPitch: Boolean = true,
+  val minutesPlayed: Int = 0,
+  val hasBeenSubbedOff: Boolean = false,
+  val lastSubCheckMinute: Int = 0,
+  val subEvents: List<SubEvent> = emptyList(),
+  val energyRefund: Int = 0,
+)
+
+@JsonClass(generateAdapter = true)
+data class SubEvent(
+  val minute: Int,
+  val cameOn: Boolean,
+  val reason: String,
 )
 
 data class ActiveChallengeState(
@@ -323,8 +355,8 @@ data class ActiveChallengeState(
 data class ActiveMonthRun(
   val startDate: String,
   val monthLabel: String,
-  val orderedSlots: List<PlanSlot>,
-  val nextSlotIndex: Int,
+  val orderedSlots: List<PlanSlot> = emptyList(),
+  val nextSlotIndex: Int = 0,
   val startEnergyAfterRecovery: Int,
   val executedTrainingSlots: Map<AttributeGroup, Int> = emptyMap(),
   val hadAnyInjuredDays: Boolean = false,
@@ -357,4 +389,8 @@ data class ActiveMonthRun(
   val scoutEventsThisMonth: List<String> = emptyList(),
   val trophyWonThisMonth: Boolean = false,
   val bestRatingThisMonth: Double = 0.0,
+  // Effort-point runner tracking (Prompt 14)
+  val effortPassiveApplied: Boolean = false,
+  val streetMatchesRemaining: Int = 0,
+  val challengesRemaining: Int = 0,
 )

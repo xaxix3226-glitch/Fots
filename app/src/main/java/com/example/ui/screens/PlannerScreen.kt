@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,16 +19,13 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,44 +46,76 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.domain.logic.MonthSimulator
+import com.example.domain.logic.EffortPlannerEngine
+import com.example.domain.logic.ExtraStrikerDrillSpecs
+import com.example.domain.logic.StrikerDrillEngine
 import com.example.domain.model.AttributeGroup
+import com.example.domain.model.DRILL_EFFORT_MAX
+import com.example.domain.model.DrillProgressState
+import com.example.domain.model.EFFORT_DRILL_ENERGY_COST
+import com.example.domain.model.EFFORT_DRILL_INJURY_THRESHOLD
+import com.example.domain.model.EFFORT_REST_ENERGY_RESTORE
+import com.example.domain.model.EnergyBand
+import com.example.domain.model.INFORMAL_CHALLENGE_EFFORT_COST
+import com.example.domain.model.JOB_EFFORT_MAX
+import com.example.domain.model.JOB_MIN_AGE
+import com.example.domain.model.JobDefinition
+import com.example.domain.model.MONTHLY_EFFORT_BUDGET
 import com.example.domain.model.MonthlyPlan
-import com.example.domain.model.PlanSlot
 import com.example.domain.model.Position
-import com.example.domain.model.SCHOOL_END_AGE
-import com.example.domain.model.SlotActivityType
-import com.example.domain.model.TrainingIntensity
-import com.example.domain.model.RelationshipPerson
+import com.example.domain.model.STREET_MATCH_EFFORT_COST
+import com.example.domain.model.StrikerDrillType
 import com.example.ui.theme.NavyOutlineSubtle
+import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class NumberDialogKind {
+  REST,
+  FRIENDS_FAMILY,
+  JOB,
+  STREET_MATCH,
+  INFORMAL_CHALLENGE,
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlannerScreen(
   position: Position,
   age: Int,
-  lockedJobSlots: Int,
   plan: MonthlyPlan,
-  onSlotChanged: (index: Int, slot: PlanSlot) -> Unit,
-  onGroupIntensityChanged: (group: AttributeGroup, intensity: TrainingIntensity) -> Unit,
-  onSpecialiseChanged: (group: AttributeGroup?) -> Unit,
+  expectedEndEnergy: Int,
+  activeJob: JobDefinition?,
+  restBonus: Int,
+  onSetDrillPoints: (slotIndex: Int, points: Int) -> Unit,
+  onSetDrillGroup: (slotIndex: Int, group: AttributeGroup) -> Unit,
+  onSetRestPoints: (points: Int) -> Unit,
+  onSetFriendsAndFamilyPoints: (points: Int) -> Unit,
+  onSetJobPoints: (points: Int) -> Unit,
+  onSetStreetMatchCount: (matches: Int) -> Unit,
+  onSetInformalChallengeCount: (challenges: Int) -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
   isProMode: Boolean = false,
-  availablePeople: List<RelationshipPerson> = emptyList(),
+  drillProgress: DrillProgressState = DrillProgressState(),
+  onPlayDrill: (slotIndex: Int, type: StrikerDrillType, level: Int) -> Unit = { _, _, _ -> },
+  onSkipDrill: (slotIndex: Int, type: StrikerDrillType, level: Int) -> Unit = { _, _, _ -> },
 ) {
   BackHandler(onBack = onBack)
 
-  val eligibleGroups =
-    remember(position) { MonthSimulator.eligibleGroupsFor(position.isGoalkeeper) }
-  var editingSlotIndex by remember { mutableStateOf<Int?>(null) }
-  var pickingSpendTimeSlotIndex by remember { mutableStateOf<Int?>(null) }
-  var editingIntensityGroup by remember { mutableStateOf<AttributeGroup?>(null) }
-  var showSpecialiseDialog by remember { mutableStateOf(false) }
-  var intensitiesExpanded by remember { mutableStateOf(false) }
+  val isStriker = remember(position) { StrikerDrillEngine.isEligible(position) }
+  val suitableGroups = remember(position) { EffortPlannerEngine.suitableDrillGroupsFor(position) }
+  var editingDrillIndex by remember { mutableStateOf<Int?>(null) }
+  var pickingDrillLevelIndex by remember { mutableStateOf<Int?>(null) }
+  var selectedDrillType by remember { mutableStateOf(StrikerDrillType.FINISHING) }
+  var selectedDrillLevel by remember { mutableStateOf(1) }
+  var numberDialogKind by remember { mutableStateOf<NumberDialogKind?>(null) }
 
-  val restLabel = stringResource(id = R.string.label_rest)
-  val noneLabel = stringResource(id = R.string.label_none)
+  val pointsLeft = plan.pointsLeft
+  val energyColor =
+    when (EnergyBand.fromEnergy(expectedEndEnergy)) {
+      EnergyBand.RED -> MaterialTheme.colorScheme.error
+      EnergyBand.YELLOW -> MaterialTheme.colorScheme.tertiary
+      EnergyBand.GREEN -> MaterialTheme.colorScheme.primary
+    }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -94,10 +125,7 @@ fun PlannerScreen(
       TopAppBar(
         title = {
           Text(
-            text =
-              stringResource(
-                id = if (isProMode) R.string.screen_pro_planner_title else R.string.screen_planner_title,
-              ),
+            text = stringResource(id = if (isProMode) R.string.screen_pro_planner_title else R.string.screen_planner_title),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground,
           )
@@ -122,16 +150,9 @@ fun PlannerScreen(
       )
     },
     bottomBar = {
-      Surface(
-        color = MaterialTheme.colorScheme.background,
-        modifier = Modifier.fillMaxWidth(),
-      ) {
+      Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxWidth()) {
         Box(
-          modifier =
-            Modifier
-              .fillMaxWidth()
-              .navigationBarsPadding()
-              .padding(horizontal = 24.dp, vertical = 14.dp),
+          modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 14.dp),
           contentAlignment = Alignment.Center,
         ) {
           Button(
@@ -142,59 +163,22 @@ fun PlannerScreen(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
               ),
-            modifier =
-              Modifier
-                .fillMaxWidth()
-                .widthIn(max = 560.dp)
-                .heightIn(min = 50.dp)
-                .testTag("planner_done_button"),
+            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp).heightIn(min = 50.dp).testTag("planner_done_button"),
           ) {
-            Text(
-              text = stringResource(id = R.string.action_done),
-              style = MaterialTheme.typography.labelLarge,
-            )
+            Text(text = stringResource(id = R.string.action_done), style = MaterialTheme.typography.labelLarge)
           }
         }
       }
     },
   ) { innerPadding ->
     Box(
-      modifier =
-        Modifier
-          .fillMaxSize()
-          .padding(innerPadding),
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
       contentAlignment = Alignment.TopCenter,
     ) {
       LazyColumn(
-        modifier =
-          Modifier
-            .fillMaxSize()
-            .widthIn(max = 560.dp)
-            .padding(horizontal = 24.dp),
+        modifier = Modifier.fillMaxSize().widthIn(max = 560.dp).padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        item {
-          Text(
-            text =
-              stringResource(
-                id = if (isProMode) R.string.label_pro_plan_repeats_note else R.string.label_plan_repeats_note,
-              ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-
-        // Optional specialisation chooser (hidden until tapped)
-        item {
-          PlannerChooserRow(
-            label = stringResource(id = R.string.label_specialise),
-            value = plan.specialisedGroup?.displayName ?: noneLabel,
-            onClick = { showSpecialiseDialog = true },
-            testTag = "planner_specialise_chooser",
-          )
-        }
-
-        // Collapsible group intensities section (stays closed until tapped)
         item {
           Surface(
             shape = MaterialTheme.shapes.medium,
@@ -202,341 +186,332 @@ fun PlannerScreen(
             border = BorderStroke(1.dp, NavyOutlineSubtle),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            Column {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
               Row(
-                modifier =
-                  Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .clickable { intensitiesExpanded = !intensitiesExpanded }
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("planner_intensities_toggle"),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text = stringResource(id = R.string.label_group_intensities),
+                  text = stringResource(id = R.string.label_effort_points_left_format, pointsLeft, MONTHLY_EFFORT_BUDGET),
                   style = MaterialTheme.typography.titleMedium,
-                  color = MaterialTheme.colorScheme.onSurface,
+                  color = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.testTag("planner_points_left"),
                 )
-                Icon(
-                  imageVector =
-                    if (intensitiesExpanded) {
-                      Icons.Default.KeyboardArrowUp
-                    } else {
-                      Icons.Default.KeyboardArrowDown
-                    },
-                  contentDescription = stringResource(id = R.string.content_desc_open_chooser),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                Text(
+                  text = stringResource(id = R.string.label_effort_expected_energy_format, expectedEndEnergy),
+                  style = MaterialTheme.typography.titleMedium,
+                  color = energyColor,
+                  modifier = Modifier.testTag("planner_expected_energy"),
                 )
               }
-
-              if (intensitiesExpanded) {
-                HorizontalDivider(color = NavyOutlineSubtle)
-                eligibleGroups.forEachIndexed { idx, group ->
-                  if (idx > 0) HorizontalDivider(color = NavyOutlineSubtle)
-                  Row(
-                    modifier =
-                      Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 50.dp)
-                        .clickable { editingIntensityGroup = group }
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("planner_intensity_${group.name.lowercase()}"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                  ) {
-                    Text(
-                      text = group.displayName,
-                      style = MaterialTheme.typography.bodyLarge,
-                      color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                      text = plan.intensityFor(group).displayName,
-                      style = MaterialTheme.typography.titleMedium,
-                      color = MaterialTheme.colorScheme.primary,
-                    )
-                  }
-                }
-              }
+              Text(
+                text = stringResource(id = R.string.label_effort_team_auto_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }
 
-        // Slots heading
-        item {
-          Text(
-            text = stringResource(id = if (isProMode) R.string.label_pro_slots else R.string.label_slots),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp),
-          )
-        }
-
-        val displayedSlots = if (isProMode) plan.slots.take(4) else plan.slots
-        itemsIndexed(displayedSlots) { index, slot ->
-          val isLocked =
-            !isProMode && (plan.isSlotLockedByJob(index, lockedJobSlots) || slot.type == SlotActivityType.JOB)
-          val valueLabel =
-            if (isLocked) {
-              stringResource(id = R.string.label_locked_job_suffix)
+        val drillSlots = drillProgress.normalizedSlots()
+        items(2) { idx ->
+          val pts = if (idx == 0) plan.drill1Points else plan.drill2Points
+          val label = stringResource(id = if (idx == 0) R.string.label_effort_drill_one else R.string.label_effort_drill_two)
+          val riskExtra = (pts - EFFORT_DRILL_INJURY_THRESHOLD).coerceAtLeast(0)
+          val focusDetail =
+            if (isStriker) {
+              drillSlots[idx].displaySummary
             } else {
-              slot.displayLabel
+              val group =
+                (if (idx == 0) plan.drill1Group else plan.drill2Group)
+                  ?: EffortPlannerEngine.defaultDrillGroupFor(position, idx)
+              "${group.displayName} · 100%"
             }
-          PlannerChooserRow(
-            label = stringResource(id = R.string.label_slot_format, index + 1),
-            value = valueLabel,
-            enabled = !isLocked,
-            onClick = { if (!isLocked) editingSlotIndex = index },
-            testTag = "planner_slot_${index + 1}",
+          val energyNote = if (pts > 0) "-${pts * EFFORT_DRILL_ENERGY_COST} energy" else "No gain"
+          val riskNote = if (riskExtra > 0) " · +$riskExtra% injury risk" else ""
+          EffortRow(
+            label = label,
+            value = stringResource(id = R.string.label_effort_points_value_format, pts),
+            subtitle = "$focusDetail · $energyNote$riskNote",
+            onClick = { editingDrillIndex = idx },
+            testTag = "planner_row_drill_${idx + 1}",
           )
         }
 
         item {
-          Row(modifier = Modifier.padding(bottom = 12.dp)) {}
+          EffortRow(
+            label = stringResource(id = R.string.label_rest),
+            value = stringResource(id = R.string.label_effort_points_value_format, plan.restPoints),
+            subtitle = stringResource(id = R.string.label_effort_rest_sub_format, EFFORT_REST_ENERGY_RESTORE + restBonus),
+            onClick = { numberDialogKind = NumberDialogKind.REST },
+            testTag = "planner_row_rest",
+          )
         }
+
+        item {
+          EffortRow(
+            label = stringResource(id = R.string.label_effort_friends_family),
+            value = stringResource(id = R.string.label_effort_points_value_format, plan.friendsAndFamilyPoints),
+            subtitle = stringResource(id = R.string.label_effort_friends_sub),
+            onClick = { numberDialogKind = NumberDialogKind.FRIENDS_FAMILY },
+            testTag = "planner_row_friends_family",
+          )
+        }
+
+        if (!isProMode && age >= JOB_MIN_AGE && activeJob != null) {
+          item {
+            val expectedPay = (activeJob.monthlyPay * plan.jobPoints) / 3L
+            EffortRow(
+              label = stringResource(id = R.string.label_effort_job),
+              value = stringResource(id = R.string.label_effort_points_value_format, plan.jobPoints),
+              subtitle = "${activeJob.name} · R$expectedPay/mo · max $JOB_EFFORT_MAX pts",
+              onClick = { numberDialogKind = NumberDialogKind.JOB },
+              testTag = "planner_row_job",
+            )
+          }
+        }
+
+        if (!isProMode) {
+          item {
+            EffortRow(
+              label = stringResource(id = R.string.label_effort_street_match),
+              value = "${plan.streetMatchesCount} (${plan.streetMatchPoints} pts)",
+              subtitle = stringResource(id = R.string.label_effort_match_cost_sub),
+              onClick = { numberDialogKind = NumberDialogKind.STREET_MATCH },
+              testTag = "planner_row_street_match",
+            )
+          }
+        }
+
+        item {
+          EffortRow(
+            label = stringResource(id = R.string.label_effort_informal_challenge),
+            value = "${plan.informalChallengesCount} (${plan.informalChallengePoints} pts)",
+            subtitle = stringResource(id = R.string.label_effort_challenge_cost_sub),
+            onClick = { numberDialogKind = NumberDialogKind.INFORMAL_CHALLENGE },
+            testTag = "planner_row_informal_challenge",
+          )
+        }
+
+        item { Box(modifier = Modifier.padding(bottom = 12.dp)) }
       }
     }
   }
 
-  // Slot activity chooser dialog
-  editingSlotIndex?.let { slotIdx ->
-    val currentSelection = plan.slots[slotIdx]
-    val inSchool = !isProMode && age < SCHOOL_END_AGE
+  editingDrillIndex?.let { drillIdx ->
+    val currentPts = if (drillIdx == 0) plan.drill1Points else plan.drill2Points
+    val maxPts = (currentPts + pointsLeft).coerceIn(0, DRILL_EFFORT_MAX)
+    val currentGroup =
+      (if (drillIdx == 0) plan.drill1Group else plan.drill2Group)
+        ?: EffortPlannerEngine.defaultDrillGroupFor(position, drillIdx)
+    val currentSlot = drillProgress.normalizedSlots()[drillIdx]
     AlertDialog(
-      onDismissRequest = { editingSlotIndex = null },
+      onDismissRequest = { editingDrillIndex = null },
       containerColor = MaterialTheme.colorScheme.surface,
       title = {
         Text(
-          text = stringResource(id = R.string.dialog_choose_slot_title, slotIdx + 1),
+          text = stringResource(id = if (drillIdx == 0) R.string.label_effort_drill_one else R.string.label_effort_drill_two),
           style = MaterialTheme.typography.titleLarge,
           color = MaterialTheme.colorScheme.onSurface,
         )
       },
       text = {
-        LazyColumn {
-          item {
-            ChooserOptionRow(
-              label = restLabel,
-              isSelected = currentSelection == PlanSlot.REST,
-              onClick = {
-                onSlotChanged(slotIdx, PlanSlot.REST)
-                editingSlotIndex = null
-              },
-              testTag = "slot_option_rest",
-            )
-          }
-          if (!isProMode) {
-            item {
-              ChooserOptionRow(
-                label = SlotActivityType.STREET_MATCH.displayName,
-                isSelected = currentSelection == PlanSlot.STREET_MATCH,
-                onClick = {
-                  onSlotChanged(slotIdx, PlanSlot.STREET_MATCH)
-                  editingSlotIndex = null
-                },
-                testTag = "slot_option_street_match",
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text = "${stringResource(id = R.string.label_effort_choose_points)} (0–$maxPts)",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+          ) {
+            (0..DRILL_EFFORT_MAX).forEach { pts ->
+              FilterChip(
+                selected = currentPts == pts,
+                enabled = pts <= maxPts,
+                onClick = { onSetDrillPoints(drillIdx, pts) },
+                label = { Text(text = "$pts") },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("drill_points_option_$pts"),
               )
             }
           }
-          item {
-            ChooserOptionRow(
-              label = SlotActivityType.INFORMAL_CHALLENGE.displayName,
-              isSelected = currentSelection == PlanSlot.INFORMAL_CHALLENGE,
-              onClick = {
-                onSlotChanged(slotIdx, PlanSlot.INFORMAL_CHALLENGE)
-                editingSlotIndex = null
-              },
-              testTag = "slot_option_informal_challenge",
-            )
-          }
-          if (inSchool) {
-            item {
-              ChooserOptionRow(
-                label = SlotActivityType.STUDY.displayName,
-                isSelected = currentSelection == PlanSlot.STUDY,
-                onClick = {
-                  onSlotChanged(slotIdx, PlanSlot.STUDY)
-                  editingSlotIndex = null
-                },
-                testTag = "slot_option_study",
-              )
+          Text(
+            text = stringResource(
+              id = if (isStriker) R.string.label_effort_striker_drill_actions else R.string.label_effort_choose_focus,
+            ),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp)) {
+            if (isStriker) {
+              items(StrikerDrillType.entries, key = { it.name }) { drillType ->
+                val unlocked = drillProgress.unlockedLevelFor(drillType)
+                ChooserOptionRow(
+                  label = "${drillType.displayName} (Lv $unlocked)",
+                  isSelected = currentSlot.drillType == drillType,
+                  onClick = {
+                    selectedDrillType = drillType
+                    selectedDrillLevel =
+                      if (currentSlot.drillType == drillType) currentSlot.level.coerceIn(1, unlocked)
+                      else unlocked
+                    editingDrillIndex = null
+                    pickingDrillLevelIndex = drillIdx
+                  },
+                  testTag = "drill_option_${drillType.name.lowercase()}",
+                )
+              }
+            } else {
+              items(suitableGroups, key = { it.name }) { group ->
+                ChooserOptionRow(
+                  label = "${group.displayName} · ${stringResource(id = R.string.label_effort_auto_skip_note)}",
+                  isSelected = currentGroup == group,
+                  onClick = { onSetDrillGroup(drillIdx, group) },
+                  testTag = "drill_group_option_${group.name.lowercase()}",
+                )
+              }
             }
-          }
-          item {
-            ChooserOptionRow(
-              label = SlotActivityType.FRIENDS.displayName,
-              isSelected = currentSelection == PlanSlot.FRIENDS,
-              onClick = {
-                onSlotChanged(slotIdx, PlanSlot.FRIENDS)
-                editingSlotIndex = null
-              },
-              testTag = "slot_option_friends",
-            )
-          }
-          if (availablePeople.isNotEmpty()) {
-            item {
-              ChooserOptionRow(
-                label = "${SlotActivityType.SPEND_TIME.displayName} (2 energy)",
-                isSelected = currentSelection.type == SlotActivityType.SPEND_TIME,
-                onClick = {
-                  pickingSpendTimeSlotIndex = slotIdx
-                  editingSlotIndex = null
-                },
-                testTag = "slot_option_spend_time",
-              )
-            }
-          }
-          items(eligibleGroups, key = { it.name }) { group ->
-            val trainSlot = PlanSlot.train(group)
-            ChooserOptionRow(
-              label = group.displayName,
-              isSelected = currentSelection == trainSlot,
-              onClick = {
-                onSlotChanged(slotIdx, trainSlot)
-                editingSlotIndex = null
-              },
-              testTag = "slot_option_${group.name.lowercase()}",
-            )
           }
         }
       },
       confirmButton = {
-        TextButton(onClick = { editingSlotIndex = null }) {
-          Text(
-            text = stringResource(id = R.string.action_cancel),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        TextButton(onClick = { editingDrillIndex = null }) {
+          Text(text = stringResource(id = R.string.action_done), color = MaterialTheme.colorScheme.primary)
         }
       },
     )
   }
 
-  // Spend time person chooser dialog (youth & pro)
-  pickingSpendTimeSlotIndex?.let { slotIdx ->
-    val currentSelection = plan.slots[slotIdx]
+  pickingDrillLevelIndex?.let { drillIdx ->
+    val drillType = selectedDrillType
+    val unlocked = drillProgress.unlockedLevelFor(drillType)
+    val levels = (unlocked downTo 1).toList()
+    val gainMult = StrikerDrillEngine.levelGainMultiplier(selectedDrillLevel)
+    val summaryLine =
+      when (drillType) {
+        StrikerDrillType.FINISHING -> StrikerDrillEngine.levelSpecFor(selectedDrillLevel).twistSummary
+        StrikerDrillType.AERIAL -> ExtraStrikerDrillSpecs.aerialSpecFor(selectedDrillLevel).twistSummary
+        StrikerDrillType.FIRST_TOUCH -> ExtraStrikerDrillSpecs.firstTouchSpecFor(selectedDrillLevel).twistSummary
+        StrikerDrillType.CONES -> ExtraStrikerDrillSpecs.conesSpecFor(selectedDrillLevel).twistSummary
+        StrikerDrillType.SPRINTS -> ExtraStrikerDrillSpecs.sprintsSpecFor(selectedDrillLevel).twistSummary
+      }
     AlertDialog(
-      onDismissRequest = { pickingSpendTimeSlotIndex = null },
+      onDismissRequest = { pickingDrillLevelIndex = null },
       containerColor = MaterialTheme.colorScheme.surface,
       title = {
-        Text(
-          text = stringResource(id = R.string.dialog_spend_time_title),
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+        Text(text = "${drillType.displayName} — Choose level", style = MaterialTheme.typography.titleLarge)
       },
       text = {
-        LazyColumn {
-          items(availablePeople, key = { it.id }) { person ->
-            val label =
-              if (person.isFamily) "${person.name} · ${person.status.label} (${person.bond})"
-              else "${person.name} (${person.roleLabel}) · ${person.status.label}"
-            ChooserOptionRow(
-              label = label,
-              isSelected = currentSelection.type == SlotActivityType.SPEND_TIME && currentSelection.targetPersonId == person.id,
-              onClick = {
-                onSlotChanged(slotIdx, PlanSlot.spendTime(person.id, person.name))
-                pickingSpendTimeSlotIndex = null
-              },
-              testTag = "spend_time_person_${person.id}",
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text(
+            text = "Level $selectedDrillLevel: $summaryLine · x${String.format(Locale.US, "%.2f", gainMult)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp)) {
+            items(levels, key = { it }) { lv ->
+              ChooserOptionRow(
+                label = "Level $lv",
+                isSelected = selectedDrillLevel == lv,
+                onClick = { selectedDrillLevel = lv },
+                testTag = "${drillType.name.lowercase()}_level_option_$lv",
+              )
+            }
           }
         }
       },
+      dismissButton = {
+        TextButton(
+          onClick = {
+            onSkipDrill(drillIdx, drillType, selectedDrillLevel)
+            pickingDrillLevelIndex = null
+          },
+          modifier = Modifier.testTag("drill_skip_button"),
+        ) {
+          Text(text = "Skip (100%)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+      },
       confirmButton = {
-        TextButton(onClick = { pickingSpendTimeSlotIndex = null }) {
-          Text(
-            text = stringResource(id = R.string.action_cancel),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        Button(
+          onClick = {
+            onPlayDrill(drillIdx, drillType, selectedDrillLevel)
+            pickingDrillLevelIndex = null
+          },
+          modifier = Modifier.testTag("drill_play_button"),
+        ) {
+          Text(text = "Play")
         }
       },
     )
   }
 
-  // Group intensity chooser dialog
-  editingIntensityGroup?.let { group ->
-    val currentIntensity = plan.intensityFor(group)
+  numberDialogKind?.let { kind ->
+    val title: String
+    val maxCount: Int
+    val currentCount: Int
+    val labelForValue: (Int) -> String
+    val onPicked: (Int) -> Unit
+    when (kind) {
+      NumberDialogKind.REST -> {
+        title = stringResource(id = R.string.label_rest)
+        currentCount = plan.restPoints
+        maxCount = (plan.restPoints + pointsLeft).coerceIn(0, MONTHLY_EFFORT_BUDGET)
+        labelForValue = { pts -> "$pts pts (+${pts * (EFFORT_REST_ENERGY_RESTORE + restBonus)} energy)" }
+        onPicked = onSetRestPoints
+      }
+      NumberDialogKind.FRIENDS_FAMILY -> {
+        title = stringResource(id = R.string.label_effort_friends_family)
+        currentCount = plan.friendsAndFamilyPoints
+        maxCount = (plan.friendsAndFamilyPoints + pointsLeft).coerceIn(0, MONTHLY_EFFORT_BUDGET)
+        labelForValue = { pts -> "$pts pts" }
+        onPicked = onSetFriendsAndFamilyPoints
+      }
+      NumberDialogKind.JOB -> {
+        title = stringResource(id = R.string.label_effort_job)
+        currentCount = plan.jobPoints
+        maxCount = (plan.jobPoints + pointsLeft).coerceIn(0, JOB_EFFORT_MAX)
+        val basePay = activeJob?.monthlyPay ?: 0L
+        labelForValue = { pts -> "$pts pts (R${(basePay * pts) / 3L}/mo)" }
+        onPicked = onSetJobPoints
+      }
+      NumberDialogKind.STREET_MATCH -> {
+        title = stringResource(id = R.string.label_effort_street_match)
+        currentCount = plan.streetMatchesCount
+        maxCount = (plan.streetMatchPoints + pointsLeft) / STREET_MATCH_EFFORT_COST
+        labelForValue = { m -> "$m (${m * STREET_MATCH_EFFORT_COST} pts)" }
+        onPicked = onSetStreetMatchCount
+      }
+      NumberDialogKind.INFORMAL_CHALLENGE -> {
+        title = stringResource(id = R.string.label_effort_informal_challenge)
+        currentCount = plan.informalChallengesCount
+        maxCount = (plan.informalChallengePoints + pointsLeft) / INFORMAL_CHALLENGE_EFFORT_COST
+        labelForValue = { c -> "$c (${c * INFORMAL_CHALLENGE_EFFORT_COST} pts)" }
+        onPicked = onSetInformalChallengeCount
+      }
+    }
     AlertDialog(
-      onDismissRequest = { editingIntensityGroup = null },
+      onDismissRequest = { numberDialogKind = null },
       containerColor = MaterialTheme.colorScheme.surface,
-      title = {
-        Text(
-          text = stringResource(id = R.string.dialog_choose_intensity_title, group.displayName),
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      },
+      title = { Text(text = title, style = MaterialTheme.typography.titleLarge) },
       text = {
-        Column {
-          TrainingIntensity.entries.forEach { intensity ->
+        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+          items((0..maxCount).toList(), key = { it }) { v ->
             ChooserOptionRow(
-              label = intensity.displayName,
-              isSelected = currentIntensity == intensity,
+              label = labelForValue(v),
+              isSelected = currentCount == v,
               onClick = {
-                onGroupIntensityChanged(group, intensity)
-                editingIntensityGroup = null
+                onPicked(v)
+                numberDialogKind = null
               },
-              testTag = "intensity_option_${intensity.name.lowercase()}",
+              testTag = "effort_option_$v",
             )
           }
         }
       },
       confirmButton = {
-        TextButton(onClick = { editingIntensityGroup = null }) {
-          Text(
-            text = stringResource(id = R.string.action_cancel),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
-        }
-      },
-    )
-  }
-
-  // Specialisation chooser dialog
-  if (showSpecialiseDialog) {
-    AlertDialog(
-      onDismissRequest = { showSpecialiseDialog = false },
-      containerColor = MaterialTheme.colorScheme.surface,
-      title = {
-        Text(
-          text = stringResource(id = R.string.dialog_choose_specialise_title),
-          style = MaterialTheme.typography.titleLarge,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
-      },
-      text = {
-        LazyColumn {
-          item {
-            ChooserOptionRow(
-              label = noneLabel,
-              isSelected = plan.specialisedGroup == null,
-              onClick = {
-                onSpecialiseChanged(null)
-                showSpecialiseDialog = false
-              },
-              testTag = "specialise_option_none",
-            )
-          }
-          items(eligibleGroups, key = { it.name }) { group ->
-            ChooserOptionRow(
-              label = group.displayName,
-              isSelected = plan.specialisedGroup == group,
-              onClick = {
-                onSpecialiseChanged(group)
-                showSpecialiseDialog = false
-              },
-              testTag = "specialise_option_${group.name.lowercase()}",
-            )
-          }
-        }
-      },
-      confirmButton = {
-        TextButton(onClick = { showSpecialiseDialog = false }) {
-          Text(
-            text = stringResource(id = R.string.action_cancel),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        TextButton(onClick = { numberDialogKind = null }) {
+          Text(text = stringResource(id = R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
       },
     )
@@ -544,12 +519,12 @@ fun PlannerScreen(
 }
 
 @Composable
-private fun PlannerChooserRow(
+private fun EffortRow(
   label: String,
   value: String,
+  subtitle: String,
   onClick: () -> Unit,
   testTag: String,
-  enabled: Boolean = true,
 ) {
   Surface(
     shape = MaterialTheme.shapes.medium,
@@ -558,31 +533,15 @@ private fun PlannerChooserRow(
     modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .heightIn(min = 52.dp)
-          .clickable(enabled = enabled, onClick = onClick)
-          .padding(horizontal = 16.dp, vertical = 12.dp)
-          .testTag(testTag),
+      modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp).testTag(testTag),
       horizontalArrangement = Arrangement.SpaceBetween,
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      Text(
-        text = label,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-      Text(
-        text = value,
-        style = MaterialTheme.typography.titleMedium,
-        color =
-          if (enabled) {
-            MaterialTheme.colorScheme.onSurface
-          } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-          },
-      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(text = label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      Text(text = value, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
     }
   }
 }
@@ -595,25 +554,14 @@ private fun ChooserOptionRow(
   testTag: String,
 ) {
   Row(
-    modifier =
-      Modifier
-        .fillMaxWidth()
-        .heightIn(min = 48.dp)
-        .clickable(onClick = onClick)
-        .padding(horizontal = 8.dp, vertical = 12.dp)
-        .testTag(testTag),
+    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp).testTag(testTag),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
       text = label,
       style = MaterialTheme.typography.bodyLarge,
-      color =
-        if (isSelected) {
-          MaterialTheme.colorScheme.primary
-        } else {
-          MaterialTheme.colorScheme.onSurface
-        },
+      color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
     )
   }
 }

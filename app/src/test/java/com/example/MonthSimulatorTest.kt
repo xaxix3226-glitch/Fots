@@ -242,18 +242,10 @@ class MonthSimulatorTest {
   }
 
   @Test
-  fun `energy recovers 50 capped at 100 and interleaves slots evenly`() {
+  fun `energy recovers 50 capped at 100 and interleaves effort rest cleanly`() {
     val simulator = loadSimulator()
-    val alternatingPlan =
-      MonthlyPlan.fromGroups(
-        groups = List(8) { AttributeGroup.PASSING_AND_SET_PIECES } + List(8) { null },
-        groupIntensities =
-          AttributeGroup.entries.associateWith {
-            if (it == AttributeGroup.PASSING_AND_SET_PIECES) TrainingIntensity.INTENSE else TrainingIntensity.NORMAL
-          },
-      )
-
-    val interleaved = MonthSimulator.interleaveSlots(alternatingPlan.slots.map { it.group })
+    val alternatingSlots = List(8) { AttributeGroup.PASSING_AND_SET_PIECES } + List(8) { null }
+    val interleaved = MonthSimulator.interleaveSlots(alternatingSlots)
     assertEquals(8, interleaved.count { it == AttributeGroup.PASSING_AND_SET_PIECES })
     assertEquals(8, interleaved.count { it == null })
     // Verify no long consecutive blocks of the same activity.
@@ -269,16 +261,22 @@ class MonthSimulatorTest {
     }
     assertEquals(1, maxRun)
 
-    // Starting energy 30 + 50 recovery = 80; 8 intense (-8 = -64) + 8 rest (+6 = +48) -> clamped along the way.
-    val save = baseSave(energy = 30, plan = alternatingPlan)
-    // Use high random seed with zero injury trigger (verify via deterministic check)
-    val output = simulator.simulateMonth(save, "2027-02-01T00:00:00Z", random = object : Random() {
+    // Starting energy 30 + 50 recovery = 80; 4+4 drills (-8 each = -64) + 4 rest (+15 each = +60) interleaved -> 76.
+    val effortPlan =
+      MonthlyPlan(
+        drill1Points = 4,
+        drill2Points = 4,
+        drill1Group = AttributeGroup.PASSING_AND_SET_PIECES,
+        drill2Group = AttributeGroup.BALL_CONTROL,
+        restPoints = 4,
+      )
+    val save = baseSave(energy = 30, plan = effortPlan)
+    val output = simulator.simulateMonth(save, "2027-02-01T00:00:00Z", object : Random() {
       override fun nextBits(bitCount: Int): Int = 0
       override fun nextDouble(): Double = 0.999999 // never triggers injury
     })
     assertEquals(80, output.report.startEnergy)
-    // Trace interleaved starting with Train(80-8=72), Rest(78), Train(70), Rest(76)... -> ends at 80 - 64 + 48 = 64
-    assertEquals(64, output.report.endEnergy)
+    assertEquals(76, output.report.endEnergy)
     assertEquals("2027-02-01", output.updatedSave.player.gameDate)
     assertEquals(12, output.updatedSave.player.age)
   }
@@ -336,18 +334,20 @@ class MonthSimulatorTest {
   }
 
   @Test
-  fun `injured player counts 30_16 days per slot resumes training after healing and pauses neglect`() {
+  fun `injured player heals 30 days skips drills and pauses neglect`() {
     val simulator = loadSimulator()
     val trainAll =
-      MonthlyPlan.fromGroups(
-        groups = List(16) { AttributeGroup.ATTACKING },
-        groupIntensities = AttributeGroup.entries.associateWith { TrainingIntensity.NORMAL },
+      MonthlyPlan(
+        drill1Points = 6,
+        drill2Points = 6,
+        drill1Group = AttributeGroup.ATTACKING,
+        drill2Group = AttributeGroup.PASSING_AND_SET_PIECES,
+        restPoints = 3,
       )
     val noInjuryRng = object : Random() {
       override fun nextBits(bitCount: Int): Int = 0
       override fun nextDouble(): Double = 0.999999
     }
-    // 25 days injury -> ceil(25 / 1.875) = 14 Rest slots (26.25 days consumed) -> slots 15 & 16 train!
     val save =
       baseSave(
         energy = 20,
@@ -358,15 +358,13 @@ class MonthSimulatorTest {
       ).copy(neglectStreaks = mapOf(AttributeGroup.SPEED to 3, AttributeGroup.ATTACKING to 2))
 
     val output = simulator.simulateMonth(save, "2027-02-01T00:00:00Z", noInjuryRng)
-    // Injury recovered mid-month after 14 slots.
     assertTrue(output.updatedSave.player.injuries.isEmpty())
     assertEquals(listOf("Twisted ankle"), output.report.recoveredInjuryNames)
-    // Slots 15 and 16 trained Attacking, so Shooting gained > 0.
-    assertTrue(output.updatedSave.player.attributes.attacking.shooting.progress > 0.2)
+    // Injured month restores energy via Rest effort without drilling.
+    assertEquals(0.2, output.updatedSave.player.attributes.attacking.shooting.progress, 1e-9)
     // Month had injured days -> neglect streak paused and NO decay on Speed (streak stayed 3, progress stayed 0.2).
     assertEquals(3, output.updatedSave.neglectStreaks[AttributeGroup.SPEED])
     assertEquals(0.2, output.updatedSave.player.attributes.speed.pace.progress, 1e-9)
-    // Injury comment takes highest priority.
     assertEquals("Take your recovery seriously.", output.report.comment)
   }
 
@@ -374,20 +372,22 @@ class MonthSimulatorTest {
   fun `major injury picks only physical attribute above 1 quick healer shortens and exact comments apply`() {
     val simulator = loadSimulator()
     val plan =
-      MonthlyPlan.fromGroups(
-        groups = List(16) { AttributeGroup.ATTACKING },
-        groupIntensities = AttributeGroup.entries.associateWith { TrainingIntensity.INTENSE },
+      MonthlyPlan(
+        drill1Points = 6,
+        drill2Points = 6,
+        drill1Group = AttributeGroup.ATTACKING,
+        drill2Group = AttributeGroup.PASSING_AND_SET_PIECES,
+        restPoints = 0,
       )
-    // Script RNG: always return 0.0 for injury check, 0.92 for major severity (>=0.85), 100 days base.
+    // Script RNG: call 1 = 0.0 (drill 1 injury check), call 2 = 0.92 (major >= 0.85), rawDays = 100.
     fun makeForceMajorRng(): Random = object : Random() {
       private var call = 0
       override fun nextBits(bitCount: Int): Int = 0
       override fun nextDouble(): Double {
         call += 1
         return when (call) {
-          1, 2 -> 0.5
-          3 -> 0.0 // injury triggers on slot 1
-          4 -> 0.92 // major injury (>= 0.85)
+          1 -> 0.0 // injury triggers on Drill 1
+          2 -> 0.92 // major injury (>= 0.85)
           else -> 0.5
         }
       }
@@ -398,17 +398,16 @@ class MonthSimulatorTest {
     assertEquals(1, outputNoHealer.report.newInjuries.size)
     val injNoHealer = outputNoHealer.report.newInjuries.first()
     assertEquals(InjurySeverity.MAJOR, injNoHealer.severity)
-    // Raw 100 days rolled on slot 1; remaining 15 slots reduce by 15 * 1.875 = 28.125 -> 71.875 -> ceil 72 days saved.
     assertEquals(100, injNoHealer.daysRemaining)
-    assertEquals(72, outputNoHealer.updatedSave.player.injuries.first().daysRemaining)
+    assertEquals(100, outputNoHealer.updatedSave.player.injuries.first().daysRemaining)
     assertEquals(0, outputNoHealer.updatedSave.player.injuries.first().recurrenceCount)
     assertNotNull(outputNoHealer.report.majorInjuryLossAttribute)
     assertEquals(7, outputNoHealer.updatedSave.player.attributes.valueOf(outputNoHealer.report.majorInjuryLossAttribute!!)!!.value)
 
-    // Quick Healer: 100 * 0.75 = 75 rolled; remaining 15 slots reduce by 28.125 -> 46.875 -> ceil 47 days saved.
+    // Quick Healer: 100 * 0.75 = 75 rolled.
     val outputQuick = simulator.simulateMonth(baseSave(attrValue = 8, skills = listOf("quick_healer"), plan = plan), "2027-02-01T00:00:00Z", makeForceMajorRng())
     assertEquals(75, outputQuick.report.newInjuries.first().daysRemaining)
-    assertEquals(47, outputQuick.updatedSave.player.injuries.first().daysRemaining)
+    assertEquals(75, outputQuick.updatedSave.player.injuries.first().daysRemaining)
     assertFalse(outputQuick.report.isSelfComment)
     assertEquals("Take your recovery seriously.", outputQuick.report.comment)
 
@@ -432,9 +431,10 @@ class MonthSimulatorTest {
       )
     assertEquals("You look tired. Rest matters.", coachTired.report.comment)
     val lightPlan =
-      MonthlyPlan.fromGroups(
-        groups = List(4) { AttributeGroup.ATTACKING } + List(12) { null },
-        groupIntensities = AttributeGroup.entries.associateWith { TrainingIntensity.NORMAL },
+      MonthlyPlan(
+        drill1Points = 3,
+        drill1Group = AttributeGroup.ATTACKING,
+        restPoints = 12,
       )
     val coachProgress =
       simulator.simulateMonth(
@@ -474,19 +474,14 @@ class MonthSimulatorTest {
   @Test
   fun `simulate 36 months for each starting place and report average attributes`() {
     val simulator = loadSimulator()
-    // Balanced repeating plan covering all 7 outfield groups (2 slots each = 14) + 2 Rest slots.
-    val balancedSlots =
-      listOf(
-        AttributeGroup.BALL_CONTROL, AttributeGroup.BALL_CONTROL,
-        AttributeGroup.PASSING_AND_SET_PIECES, AttributeGroup.PASSING_AND_SET_PIECES,
-        AttributeGroup.ATTACKING, AttributeGroup.ATTACKING,
-        AttributeGroup.DEFENDING, AttributeGroup.DEFENDING,
-        AttributeGroup.SPEED, AttributeGroup.SPEED,
-        AttributeGroup.POWER_AND_FITNESS, AttributeGroup.POWER_AND_FITNESS,
-        AttributeGroup.MENTALITY, AttributeGroup.MENTALITY,
-        null, null,
+    val balancedPlan =
+      MonthlyPlan(
+        drill1Points = 6,
+        drill2Points = 6,
+        drill1Group = AttributeGroup.PASSING_AND_SET_PIECES,
+        drill2Group = AttributeGroup.DEFENDING,
+        restPoints = 3,
       )
-    val balancedPlan = MonthlyPlan.fromGroups(groups = balancedSlots)
     val runsPerTier = 200
     val outfieldKeys = AttributeKey.outfieldKeys
     val limitedGroups = setOf(AttributeGroup.DEFENDING, AttributeGroup.POWER_AND_FITNESS, AttributeGroup.MENTALITY)

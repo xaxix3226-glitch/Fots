@@ -13,9 +13,11 @@ import com.example.domain.model.CURRENT_SAVE_SCHEMA_VERSION
 import com.example.domain.model.ClubDefinition
 import com.example.domain.model.ClubTier
 import com.example.domain.model.CommentContext
-import com.example.domain.model.SPEND_TIME_ENERGY_COST
 import com.example.domain.model.CommentSpeaker
 import com.example.domain.model.DAYS_PER_SLOT
+import com.example.domain.model.EFFORT_DRILL_ENERGY_COST
+import com.example.domain.model.EFFORT_FRIENDS_HAPPINESS_PER_POINT
+import com.example.domain.model.EFFORT_REST_ENERGY_RESTORE
 import com.example.domain.model.EnergyBand
 import com.example.domain.model.FORM_DECAY_DAYS
 import com.example.domain.model.FormLevel
@@ -25,6 +27,7 @@ import com.example.domain.model.InjurySeverity
 import com.example.domain.model.MatchContextType
 import com.example.domain.model.MonthCommentTemplate
 import com.example.domain.model.MonthReport
+import com.example.domain.model.PRO_AUTOMATIC_TEAM_TRAIN_ENERGY
 import com.example.domain.model.PRO_CAREER_END_AGE
 import com.example.domain.model.PRO_MATCH_ENERGY_COST
 import com.example.domain.model.PRO_NEGLECT_THRESHOLD_WEEKS
@@ -36,9 +39,7 @@ import com.example.domain.model.ProCareerState
 import com.example.domain.model.ProMessage
 import com.example.domain.model.ProMessageType
 import com.example.domain.model.ProRole
-import com.example.domain.model.REST_ENERGY_RESTORE
 import com.example.domain.model.SaveGame
-import com.example.domain.model.SlotActivityType
 import com.example.domain.model.SpecialSkill
 import com.example.domain.model.TrainingIntensity
 import com.example.domain.model.valueOf
@@ -228,9 +229,15 @@ class ProCareerEngine(
         withOffers
       } else {
         val player = withOffers.player
-        val cleanPro = pro.sanitizedForPosition(player.position)
+        val cleanPlan =
+          withOffers.trainingPlan.sanitizedForPosition(
+            position = player.position,
+            hasActiveJob = false,
+            age = player.age,
+            isProMode = true,
+          )
         val month = Stage7Engine.parseMonth(player.gameDate)
-        val isOffSeason = month == 6 || month == 7 || cleanPro.currentWeek == 0
+        val isOffSeason = month == 6 || month == 7 || pro.currentWeek == 0
         val recovery =
           if (isOffSeason) com.example.domain.model.MONTHLY_ENERGY_RECOVERY
           else PRO_WEEKLY_ENERGY_RECOVERY
@@ -238,33 +245,33 @@ class ProCareerEngine(
         val snapshot =
           MonthSimulator.eligibleKeysFor(player.position.isGoalkeeper)
             .associateWith { key -> player.attributes.valueOf(key)!!.value }
-        val slotsToRun =
-          if (isOffSeason) {
-            List(4) { cleanPro.weeklySlots }.flatten()
-          } else {
-            cleanPro.weeklySlots
-          }
-        val ordered = interleavePlanSlotsN(slotsToRun)
-        val label = periodLabel(player.gameDate, if (isOffSeason) 0 else cleanPro.currentWeek)
+        val weekNum = if (isOffSeason) 0 else pro.currentWeek
+        val challengesCount =
+          if (isOffSeason) cleanPlan.informalChallengesCount
+          else EffortPlannerEngine.countForWeek(cleanPlan.informalChallengesCount, weekNum)
+        val label = periodLabel(player.gameDate, weekNum)
 
         val run =
           ActiveProWeekRun(
             startDate = player.gameDate,
-            weekNumber = if (isOffSeason) 0 else cleanPro.currentWeek,
+            weekNumber = weekNum,
             periodLabel = label,
             isOffSeason = isOffSeason,
-            orderedSlots = ordered,
+            orderedSlots = emptyList(),
             nextSlotIndex = 0,
             startEnergyAfterRecovery = recoveredEnergy,
             hadAnyInjuredDays = player.injuries.any { it.daysRemaining > 0 },
             startAttributesSnapshot = snapshot,
             seed = seed,
+            effortWeeklyApplied = false,
+            challengesRemaining = challengesCount,
           )
         withOffers.copy(
           schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
           savedAtIso = savedAtIso,
           player = player.copy(energy = recoveredEnergy),
-          proCareer = cleanPro.copy(activeWeekRun = run),
+          trainingPlan = cleanPlan,
+          proCareer = pro.copy(activeWeekRun = run),
         )
       }
 
@@ -281,7 +288,73 @@ class ProCareerEngine(
       val run = pro.activeWeekRun ?: return currentSave
       if (run.pendingChallenge != null || run.pendingMatch != null) return currentSave
 
-      if (run.nextSlotIndex >= run.orderedSlots.size) {
+      // Step 1: Apply weekly / off-season passive effort and automatic pro club training once per turn.
+      if (!run.effortWeeklyApplied) {
+        currentSave = applyProEffortStep(currentSave, pro, run, savedAtIso)
+        continue
+      }
+
+      // Step 2: Launch queued Informal challenges (2 effort pts each, skipped if injured).
+      val currentPlayer = currentSave.player
+      if (run.challengesRemaining > 0 && currentPlayer.injuries.none { it.daysRemaining > 0 }) {
+        val stepRng = Random(run.seed xor ((run.stepCounter + 1L) * 0xBF58476D1CE4E5B9UL.toLong()))
+        val keys = MonthSimulator.eligibleKeysFor(currentPlayer.position.isGoalkeeper)
+        val attrKey = keys[stepRng.nextInt(keys.size)]
+        val attrValue = currentPlayer.attributes.valueOf(attrKey)!!.value
+        val target = 3.0 + (currentPlayer.age - 12) * 1.2
+        val chance = (50.0 + 4.0 * (attrValue - target)).roundToInt().coerceIn(5, 95)
+        val succeeded = stepRng.nextInt(100) < chance
+        val happinessMult = if (currentPlayer.happiness < 40) 0.8 else 1.0
+        val gain = (if (succeeded) 0.08 else 0.02) * happinessMult
+        val repGain = if (succeeded) 1 else 0
+
+        val energyBand = EnergyBand.fromEnergy(currentPlayer.energy)
+        val hasIronJoints = hasSkillEffect(currentPlayer, MonthSimulator.EFFECT_FEWER_INJURIES)
+        val hasQuickHealer = hasSkillEffect(currentPlayer, MonthSimulator.EFFECT_SHORTER_INJURIES)
+        val injChance =
+          MonthSimulator.computeInjuryChance(
+            TrainingIntensity.LIGHT.baseInjuryChance,
+            energyBand,
+            hasIronJoints,
+          )
+        var inj: Injury? = null
+        var majorLoss: AttributeKey? = null
+        if (stepRng.nextDouble() < injChance) {
+          inj = rollInjury(hasQuickHealer, stepRng)
+          if (inj.severity == InjurySeverity.MAJOR) {
+            val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (currentPlayer.attributes.valueOf(it)?.value ?: 1) > 1 }
+            if (eligible.isNotEmpty()) majorLoss = eligible[stepRng.nextInt(eligible.size)]
+          }
+        }
+
+        val challenge =
+          ActiveChallengeState(
+            challengeId = "pro_chal_${run.weekNumber}_${run.challengesRemaining}_${stepRng.nextInt(1000, 9999)}",
+            attribute = attrKey,
+            attributeValue = attrValue,
+            successChancePercent = chance,
+            succeeded = succeeded,
+            progressGain = gain,
+            reputationGain = repGain,
+            energyCost = EffortPlannerEngine.CHALLENGE_ENERGY_COST,
+            injuryTriggered = inj,
+            majorLossAttribute = majorLoss,
+          )
+        return currentSave.copy(
+          savedAtIso = savedAtIso,
+          proCareer =
+            pro.copy(
+              activeWeekRun =
+                run.copy(
+                  stepCounter = run.stepCounter + 1,
+                  pendingChallenge = challenge,
+                  challengesRemaining = run.challengesRemaining - 1,
+                ),
+            ),
+        )
+      }
+
+      if (run.effortWeeklyApplied) {
         if (!run.isOffSeason && !run.leagueMatchEvaluated) {
           val player = currentSave.player
           val activeClub = getActiveClub(currentSave)
@@ -427,8 +500,17 @@ class ProCareerEngine(
 
           val exhausted = player.energy < EnergyBand.EXHAUSTED_BELOW
           val didStart = energyBand != EnergyBand.RED && yourScore >= rivalLevel
-          val didCameo =
-            !exhausted && !didStart && (rivalLevel - yourScore <= 2.0) && matchRng.nextDouble() < 0.35
+          // Prompt 6 rule 5: more cameos if nobody in position is world class or clearly better.
+          val rivalWorldClass = rivalLevel >= 15
+          val rivalClearlyBetter = rivalLevel - yourScore > 2.0
+          val cameoChance =
+            when {
+              !rivalWorldClass && !rivalClearlyBetter -> 0.65
+              !rivalClearlyBetter -> 0.35
+              rivalLevel - yourScore <= 3.0 -> 0.15
+              else -> 0.0
+            }
+          val didCameo = !exhausted && !didStart && matchRng.nextDouble() < cameoChance
 
           if (!didStart && !didCameo) {
             val updatedFitStarts = (pro.fitWeekStarts + false).takeLast(8)
@@ -453,7 +535,6 @@ class ProCareerEngine(
           }
 
           val updatedFitStarts = (pro.fitWeekStarts + didStart).takeLast(8)
-          val cameoMoments = if (didCameo) matchRng.nextInt(1, 3) else null
           val energyAfter = (player.energy - PRO_MATCH_ENERGY_COST).coerceIn(0, 100)
           val teamStrength = (clubLvl + matchRng.nextInt(-1, 2)).coerceIn(1, 25)
           val oppStrength = (clubLvl + matchRng.nextInt(-1, 2)).coerceIn(1, 25)
@@ -472,7 +553,10 @@ class ProCareerEngine(
               isFinal = false,
               dayMode = null,
               seed = matchRng.nextLong(),
-              cameoMaxMoments = cameoMoments,
+              isStarter = didStart,
+              ageGroup = com.example.domain.model.AgeGroup.U21, // Senior/U21: no rolling subs, max 5.
+              coachTrust = currentSave.coachTrust,
+              baseEnergyCost = PRO_MATCH_ENERGY_COST,
               scenarioSuccessModifier = currentSave.nextMatchSuccessMod,
               competitionName = Stage7Engine.divisionLabel(activeClub),
               teamName = activeClub.name,
@@ -506,255 +590,212 @@ class ProCareerEngine(
 
         return finalizeProRun(currentSave, savedAtIso)
       }
+    }
+  }
 
-      // Advance next planned slot.
-      val player = currentSave.player
-      val slot = run.orderedSlots[run.nextSlotIndex]
-      val stepRng = Random(run.seed xor ((run.stepCounter + 1L) * 0xBF58476D1CE4E5B9UL.toLong()))
+  private fun applyProEffortStep(
+    save: SaveGame,
+    pro: ProCareerState,
+    run: ActiveProWeekRun,
+    savedAtIso: String,
+  ): SaveGame {
+    var currentSave = save
+    val player = currentSave.player
+    val plan =
+      currentSave.trainingPlan.sanitizedForPosition(
+        position = player.position,
+        hasActiveJob = false,
+        age = player.age,
+        isProMode = true,
+      )
+    val activeClub = getActiveClub(currentSave)
+    val placeTier =
+      if (activeClub != null) activeClub.tier.toAcademyTier() else AcademyTier.NONE
+    val restRestore = EFFORT_REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(currentSave)
+    val stepRng = Random(run.seed xor ((run.stepCounter + 1L) * 0xBF58476D1CE4E5B9UL.toLong()))
 
-      if (player.injuries.any { it.daysRemaining > 0 }) {
-        val nextEnergy = (player.energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(currentSave)).coerceIn(0, 100)
-        val nextHappiness = (player.happiness + 2).coerceIn(0, 100)
-        val updatedInjuries = mutableListOf<Injury>()
-        val recovered = run.recoveredInjuryNames.toMutableList()
-        val healRate = if (currentSave.relationships.familyStatus == BondStatus.CLOSE) DAYS_PER_SLOT * 1.1 else DAYS_PER_SLOT
-        for (inj in player.injuries) {
-          val remaining = inj.daysRemaining - healRate
-          if (remaining <= MonthSimulator.EPSILON) {
-            recovered.add(inj.name)
-          } else {
-            updatedInjuries.add(inj.copy(daysRemaining = ceil(remaining - MonthSimulator.EPSILON).toInt().coerceAtLeast(1)))
+    val ownedSkills = player.specialSkills.mapNotNull { skillById[it] }
+    val boosted = ownedSkills.flatMapTo(mutableSetOf()) { it.bonuses.keys }
+    val hasIronJoints = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_FEWER_INJURIES }
+    val hasQuickHealer = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_SHORTER_INJURIES }
+
+    var energy = player.energy
+    var happiness = player.happiness
+    var attrs = player.attributes
+    var injuries = player.injuries
+    val newInjuries = run.newInjuries.toMutableList()
+    val recovered = run.recoveredInjuryNames.toMutableList()
+    var hadInjured = run.hadAnyInjuredDays || injuries.any { it.daysRemaining > 0 }
+    var majorLoss = run.majorInjuryLossAttribute
+    val executedMap = run.executedTrainingSlots.toMutableMap()
+
+    val periodRest =
+      if (run.isOffSeason) plan.restPoints
+      else EffortPlannerEngine.countForWeek(plan.restPoints, run.weekNumber)
+    val periodFriends =
+      if (run.isOffSeason) plan.friendsAndFamilyPoints
+      else EffortPlannerEngine.countForWeek(plan.friendsAndFamilyPoints, run.weekNumber)
+
+    if (injuries.any { it.daysRemaining > 0 }) {
+      hadInjured = true
+      energy = (energy + periodRest * restRestore).coerceIn(0, 100)
+      happiness = (happiness + (periodRest.coerceAtMost(4) * 2)).coerceIn(0, 100)
+      val slotCount = if (run.isOffSeason) 16 else 4
+      val closeMult = if (currentSave.relationships.familyStatus == BondStatus.CLOSE) 1.1 else 1.0
+      val healRate = DAYS_PER_SLOT * slotCount * closeMult
+      val updatedInjuries = mutableListOf<Injury>()
+      for (inj in injuries) {
+        val remaining = inj.daysRemaining - healRate
+        if (remaining <= MonthSimulator.EPSILON) {
+          recovered.add(inj.name)
+        } else {
+          updatedInjuries.add(
+            inj.copy(daysRemaining = ceil(remaining - MonthSimulator.EPSILON).toInt().coerceAtLeast(1))
+          )
+        }
+      }
+      injuries = updatedInjuries
+    } else {
+      fun runDrillStep(slotIdx: Int, pts: Int, chosenGrp: AttributeGroup?) {
+        if (pts <= 0 || injuries.any { it.daysRemaining > 0 }) return
+        val preEnergy = energy
+        val band = EnergyBand.fromEnergy(preEnergy)
+        if (!StrikerDrillEngine.isEligible(player.position)) {
+          val group = chosenGrp ?: EffortPlannerEngine.defaultDrillGroupFor(player.position, slotIdx)
+          attrs =
+            EffortPlannerEngine.applyNonStrikerDrill(
+              attributes = attrs,
+              group = group,
+              points = pts,
+              placeTier = placeTier,
+              hiddenGrowthRate = player.hiddenGrowthRate,
+              energyBand = band,
+              happiness = happiness,
+              save = currentSave,
+              skillById = skillById,
+            )
+          executedMap[group] = (executedMap[group] ?: 0) + 1
+        } else {
+          val stSlot = currentSave.drillProgress.normalizedSlots()[slotIdx]
+          for (grp in StrikerDrillEngine.trainedGroupsForSlot(stSlot)) {
+            executedMap[grp] = (executedMap[grp] ?: 0) + 1
           }
         }
-        currentSave =
-          currentSave.copy(
-            savedAtIso = savedAtIso,
-            player = player.copy(energy = nextEnergy, happiness = nextHappiness, injuries = updatedInjuries),
-            proCareer =
-              pro.copy(
-                activeWeekRun =
-                  run.copy(
-                    nextSlotIndex = run.nextSlotIndex + 1,
-                    stepCounter = run.stepCounter + 1,
-                    hadAnyInjuredDays = true,
-                    recoveredInjuryNames = recovered,
-                  ),
-              ),
-          )
-        continue
+        val injChance = EffortPlannerEngine.drillInjuryChance(pts, preEnergy, hasIronJoints)
+        if (stepRng.nextDouble() < injChance) {
+          val injury = rollInjury(hasQuickHealer, stepRng)
+          injuries = injuries + injury
+          newInjuries.add(injury)
+          hadInjured = true
+          if (injury.severity == InjurySeverity.MAJOR) {
+            val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (attrs.valueOf(it)?.value ?: 1) > 1 }
+            if (eligible.isNotEmpty()) {
+              val chosen = eligible[stepRng.nextInt(eligible.size)]
+              majorLoss = chosen
+              val c = attrs.valueOf(chosen)!!
+              attrs = attrs.withAttribute(chosen, AttributeValue(c.value - 1, c.progress))
+            }
+          }
+        }
+        energy = (energy - pts * EFFORT_DRILL_ENERGY_COST).coerceIn(0, 100)
       }
 
-      when (slot.type) {
-        SlotActivityType.FRIENDS -> {
-          val afterFriends =
-            RelationshipsEngine.applyFriendsSlot(
-              currentSave.copy(
-                savedAtIso = savedAtIso,
-                player =
-                  player.copy(
-                    energy = (player.energy - 2).coerceIn(0, 100),
-                    happiness = (player.happiness + 6).coerceIn(0, 100),
-                  ),
-                proCareer =
-                  pro.copy(
-                    activeWeekRun =
-                      run.copy(
-                        nextSlotIndex = run.nextSlotIndex + 1,
-                        stepCounter = run.stepCounter + 1,
-                        monthFriendsSlots = run.monthFriendsSlots + 1,
-                      ),
-                  ),
-              )
-            )
-          currentSave = afterFriends.copy(
-            relationships = afterFriends.relationships.copy(proMonthHadFriends = true)
-          )
+      if (run.isOffSeason) {
+        val firstRest = (plan.restPoints + 1) / 2
+        val secondRest = plan.restPoints - firstRest
+        runDrillStep(0, plan.drill1Points, plan.drill1Group)
+        energy = (energy + firstRest * restRestore).coerceIn(0, 100)
+        runDrillStep(1, plan.drill2Points, plan.drill2Group)
+        energy = (energy + secondRest * restRestore).coerceIn(0, 100)
+      } else {
+        if (periodRest > 0) {
+          energy = (energy + periodRest * restRestore).coerceIn(0, 100)
         }
-        SlotActivityType.SPEND_TIME -> {
-          val targetId = slot.targetPersonId
-          val nextSpent =
-            if (targetId != null) (currentSave.relationships.proMonthSpentTimeIds + targetId).distinct()
-            else currentSave.relationships.proMonthSpentTimeIds
-          val afterSpend =
-            RelationshipsEngine.applySpendTime(
-              currentSave.copy(
-                savedAtIso = savedAtIso,
-                player = player.copy(energy = (player.energy - SPEND_TIME_ENERGY_COST).coerceIn(0, 100)),
-                proCareer =
-                  pro.copy(
-                    activeWeekRun =
-                      run.copy(
-                        nextSlotIndex = run.nextSlotIndex + 1,
-                        stepCounter = run.stepCounter + 1,
-                      ),
-                  ),
-              ),
-              targetPersonId = targetId,
-            )
-          currentSave = afterSpend.copy(
-            relationships = afterSpend.relationships.copy(proMonthSpentTimeIds = nextSpent)
-          )
-        }
-        SlotActivityType.TRAIN -> {
-          val group = slot.group!!
-          val intensity = pro.intensityFor(group)
-          val energyBand = EnergyBand.fromEnergy(player.energy)
-          val prevCount = run.executedTrainingSlots[group] ?: 0
-          val slotNumber = prevCount + 1
-          val ownedSkills = player.specialSkills.mapNotNull { skillById[it] }
-          val boosted = ownedSkills.flatMapTo(mutableSetOf()) { it.bonuses.keys }
-          val hasIronJoints = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_FEWER_INJURIES }
-          val hasQuickHealer = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_SHORTER_INJURIES }
-          val happinessMult = if (player.happiness < 40) 0.8 else 1.0
-          val activeClub = getActiveClub(currentSave)
-          val placeTier =
-            if (activeClub != null) activeClub.tier.toAcademyTier() else AcademyTier.NONE
-
-          val mentorMult =
-            if (group == AttributeGroup.MENTALITY && currentSave.relationships.mentor?.status == BondStatus.CLOSE) 1.10 else 1.0
-          var updatedAttrs = player.attributes
-          for (key in AttributeKey.entries.filter { it.group == group }) {
-            val cur = updatedAttrs.valueOf(key) ?: continue
-            val gain =
-              MonthSimulator.computeSlotGain(
-                currentValue = cur.value,
-                group = group,
-                intensityMultiplier = intensity.gainMultiplier,
-                placeTier = placeTier,
-                hiddenGrowthRate = player.hiddenGrowthRate,
-                randomFactor = stepRng.nextDouble() * 0.4 + 0.8,
-                groupSlotNumber = slotNumber,
-                hasSkillBoost = key in boosted,
-                energyBand = energyBand,
-                specialisedGroup = pro.specialisedGroup,
-              ) * happinessMult * mentorMult * ShopEngine.trainYourselfMultiplier(currentSave, group)
-            updatedAttrs = updatedAttrs.withAttribute(key, MonthSimulator.applyPositiveProgress(cur, gain))
+        val drillSlotIdx =
+          when (run.weekNumber) {
+            1 -> 0
+            3 -> 1
+            else -> -1
           }
-
-          var injuries = player.injuries
-          val newInjuries = run.newInjuries.toMutableList()
-          var hadInjured = run.hadAnyInjuredDays
-          var majorLoss = run.majorInjuryLossAttribute
-          val injuryChance = MonthSimulator.computeInjuryChance(intensity.baseInjuryChance, energyBand, hasIronJoints)
-          if (stepRng.nextDouble() < injuryChance) {
-            val injury = rollInjury(hasQuickHealer, stepRng)
-            injuries = injuries + injury
-            newInjuries.add(injury)
-            hadInjured = true
-            if (injury.severity == InjurySeverity.MAJOR) {
-              val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (updatedAttrs.valueOf(it)?.value ?: 1) > 1 }
-              if (eligible.isNotEmpty()) {
-                val chosen = eligible[stepRng.nextInt(eligible.size)]
-                majorLoss = chosen
-                val c = updatedAttrs.valueOf(chosen)!!
-                updatedAttrs = updatedAttrs.withAttribute(chosen, AttributeValue(c.value - 1, c.progress))
-              }
+        if (drillSlotIdx >= 0) {
+          val pts = if (drillSlotIdx == 0) plan.drill1Points else plan.drill2Points
+          val grp = if (drillSlotIdx == 0) plan.drill1Group else plan.drill2Group
+          runDrillStep(drillSlotIdx, pts, grp)
+        }
+        // Automatic pro club team training (Aug-May, while under contract & healthy).
+        if (!pro.isFreeAgent && injuries.none { it.daysRemaining > 0 }) {
+          val autoGroups =
+            listOf(
+              AcademyWeeklyEngine.tuesdayFocusGroup(player.position),
+              AcademyWeeklyEngine.thursdayFocusGroup(player.position, run.weekNumber),
+            )
+          val happinessMult = if (happiness < 40) 0.8 else 1.0
+          val band = EnergyBand.fromEnergy(energy)
+          for (group in autoGroups) {
+            val slotNumber = (executedMap[group] ?: 0) + 1
+            executedMap[group] = slotNumber
+            val mentorMult =
+              if (group == AttributeGroup.MENTALITY && currentSave.relationships.mentor?.status == BondStatus.CLOSE) 1.10
+              else 1.0
+            for (key in AttributeKey.entries.filter { it.group == group }) {
+              val cur = attrs.valueOf(key) ?: continue
+              val gain =
+                MonthSimulator.computeSlotGain(
+                  currentValue = cur.value,
+                  group = group,
+                  intensityMultiplier = TrainingIntensity.NORMAL.gainMultiplier * 0.35,
+                  placeTier = placeTier,
+                  hiddenGrowthRate = player.hiddenGrowthRate,
+                  randomFactor = stepRng.nextDouble() * 0.4 + 0.8,
+                  groupSlotNumber = slotNumber,
+                  hasSkillBoost = key in boosted,
+                  energyBand = band,
+                  specialisedGroup = null,
+                ) * happinessMult * mentorMult
+              attrs = attrs.withAttribute(key, MonthSimulator.applyPositiveProgress(cur, gain))
             }
           }
-
-          val executedMap = run.executedTrainingSlots.toMutableMap()
-          executedMap[group] = slotNumber
-
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  attributes = updatedAttrs,
-                  energy = (player.energy - intensity.energyCost).coerceIn(0, 100),
-                  injuries = injuries,
-                ),
-              proCareer =
-                pro.copy(
-                  activeWeekRun =
-                    run.copy(
-                      nextSlotIndex = run.nextSlotIndex + 1,
-                      stepCounter = run.stepCounter + 1,
-                      executedTrainingSlots = executedMap,
-                      hadAnyInjuredDays = hadInjured,
-                      newInjuries = newInjuries,
-                      majorInjuryLossAttribute = majorLoss,
-                    ),
-                ),
-            )
-        }
-        SlotActivityType.INFORMAL_CHALLENGE -> {
-          val keys = MonthSimulator.eligibleKeysFor(player.position.isGoalkeeper)
-          val attrKey = keys[stepRng.nextInt(keys.size)]
-          val attrValue = player.attributes.valueOf(attrKey)!!.value
-          val target = 3.0 + (player.age - 12) * 1.2
-          val chance = (50.0 + 4.0 * (attrValue - target)).roundToInt().coerceIn(5, 95)
-          val succeeded = stepRng.nextInt(100) < chance
-          val happinessMult = if (player.happiness < 40) 0.8 else 1.0
-          val gain = (if (succeeded) 0.08 else 0.02) * happinessMult
-          val repGain = if (succeeded) 1 else 0
-
-          val energyBand = EnergyBand.fromEnergy(player.energy)
-          val hasIronJoints = hasSkillEffect(player, MonthSimulator.EFFECT_FEWER_INJURIES)
-          val hasQuickHealer = hasSkillEffect(player, MonthSimulator.EFFECT_SHORTER_INJURIES)
-          val injChance =
-            MonthSimulator.computeInjuryChance(
-              TrainingIntensity.LIGHT.baseInjuryChance,
-              energyBand,
-              hasIronJoints,
-            )
-          var inj: Injury? = null
-          var majorLoss: AttributeKey? = null
-          if (stepRng.nextDouble() < injChance) {
-            inj = rollInjury(hasQuickHealer, stepRng)
-            if (inj.severity == InjurySeverity.MAJOR) {
-              val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (player.attributes.valueOf(it)?.value ?: 1) > 1 }
-              if (eligible.isNotEmpty()) majorLoss = eligible[stepRng.nextInt(eligible.size)]
-            }
-          }
-
-          val challenge =
-            ActiveChallengeState(
-              challengeId = "pro_chal_${run.nextSlotIndex}_${stepRng.nextInt(1000, 9999)}",
-              attribute = attrKey,
-              attributeValue = attrValue,
-              successChancePercent = chance,
-              succeeded = succeeded,
-              progressGain = gain,
-              reputationGain = repGain,
-              energyCost = 6,
-              injuryTriggered = inj,
-              majorLossAttribute = majorLoss,
-            )
-          return currentSave.copy(
-            savedAtIso = savedAtIso,
-            proCareer =
-              pro.copy(
-                activeWeekRun = run.copy(stepCounter = run.stepCounter + 1, pendingChallenge = challenge),
-              ),
-          )
-        }
-        SlotActivityType.REST,
-        SlotActivityType.STUDY,
-        SlotActivityType.JOB,
-        SlotActivityType.STREET_MATCH -> {
-          // Pro mode omits Study, Job, and Street Match; any unexpected legacy slot counts as Rest.
-          val afterRest =
-            RelationshipsEngine.applyRestSlot(
-              currentSave.copy(
-                savedAtIso = savedAtIso,
-                player =
-                  player.copy(
-                    energy = (player.energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(currentSave)).coerceIn(0, 100),
-                    happiness = (player.happiness + 2).coerceIn(0, 100),
-                  ),
-                proCareer =
-                  pro.copy(
-                    activeWeekRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),
-                  ),
-              )
-            )
-          currentSave = afterRest.copy(
-            relationships = afterRest.relationships.copy(proMonthHadRest = true)
-          )
+          energy = (energy - PRO_AUTOMATIC_TEAM_TRAIN_ENERGY).coerceIn(0, 100)
         }
       }
     }
+
+    if (periodFriends > 0) {
+      happiness = (happiness + periodFriends * EFFORT_FRIENDS_HAPPINESS_PER_POINT).coerceIn(0, 100)
+    }
+
+    currentSave =
+      currentSave.copy(
+        savedAtIso = savedAtIso,
+        player = player.copy(attributes = attrs, energy = energy, happiness = happiness, injuries = injuries),
+        relationships =
+          currentSave.relationships.copy(
+            proMonthHadFriends = currentSave.relationships.proMonthHadFriends || periodFriends > 0,
+            proMonthHadRest = currentSave.relationships.proMonthHadRest || periodRest > 0 || periodFriends > 0,
+          ),
+        proCareer =
+          pro.copy(
+            activeWeekRun =
+              run.copy(
+                effortWeeklyApplied = true,
+                stepCounter = run.stepCounter + 1,
+                executedTrainingSlots = executedMap,
+                hadAnyInjuredDays = hadInjured,
+                newInjuries = newInjuries,
+                recoveredInjuryNames = recovered,
+                majorInjuryLossAttribute = majorLoss,
+                monthFriendsSlots = run.monthFriendsSlots + periodFriends,
+              ),
+          ),
+      )
+
+    if (periodRest > 0) {
+      currentSave = RelationshipsEngine.applyRestSlot(currentSave)
+    }
+    if (periodFriends > 0) {
+      currentSave = RelationshipsEngine.applyFriendsAndFamilyEffort(currentSave, periodFriends)
+    }
+    return currentSave
   }
 
   fun acknowledgeProChallengeAndContinue(
@@ -803,7 +844,6 @@ class ProCareerEngine(
           pro.copy(
             activeWeekRun =
               run.copy(
-                nextSlotIndex = run.nextSlotIndex + 1,
                 pendingChallenge = null,
                 reputationDelta = run.reputationDelta + challenge.reputationGain,
                 challengesPlayed = run.challengesPlayed + 1,
@@ -847,7 +887,7 @@ class ProCareerEngine(
         majorLoss = key
       }
     }
-    val nextEnergy = (player.energy - match.extraEnergyCost).coerceIn(0, 100)
+    val nextEnergy = (player.energy - match.extraEnergyCost + match.energyRefund).coerceIn(0, 100)
     player = player.copy(attributes = attrs, injuries = injuries, energy = nextEnergy)
 
     val trustDelta = Stage7Engine.trustDeltaForMatchRating(match.rating)
@@ -901,6 +941,102 @@ class ProCareerEngine(
       summaryLine += " · Recalled by ${parentClub?.name ?: "parent club"}"
     }
 
+    var nextTeenRatings = nextPro.teenFirstTeamRatings
+    var nextPlayingAgeGroup = save.playingAgeGroup
+    var nextInbox = save.inbox
+    if (!nextPro.isOnLoan && player.age < 20 && nextPro.activeClubId != null) {
+      nextTeenRatings = (nextTeenRatings + match.rating).takeLast(8)
+      if (nextTeenRatings.size >= 8 && nextTeenRatings.average() < 6.8 - 1e-9) {
+        val avgText = "%.1f".format(nextTeenRatings.average())
+        nextTeenRatings = emptyList()
+        val club = getClubById(save, nextPro.activeClubId)
+        val lowerPool = club?.let { lowerDivisionClubs(it) }.orEmpty()
+        val offerLoan = lowerPool.isNotEmpty() && Random(run.seed xor nextPro.proMatchesPlayed.toLong()).nextBoolean()
+        if (offerLoan) {
+          val loanClub = lowerPool[Random(run.seed xor 0x5A5AL).nextInt(lowerPool.size)]
+          val loanOffer =
+            ProMessage(
+              id = "teen_loan_${loanClub.id}_${run.startDate}_${run.weekNumber}",
+              title = "Loan offer: ${loanClub.name}",
+              body = "After averaging $avgText over 8 first-team games, ${club?.name ?: "Your club"} are open to sending you on loan to ${loanClub.name} (${Stage7Engine.divisionLabel(loanClub)}) until May.",
+              type = ProMessageType.LOAN_OFFER,
+              dateLabel = run.periodLabel,
+              unread = true,
+              clubId = loanClub.id,
+              clubName = loanClub.name,
+              nationId = loanClub.nationId,
+              tier = loanClub.tier,
+              midGroup = loanClub.midGroup,
+              monthlyWage = nextPro.monthlyWage,
+              contractYears = 0,
+              expiresAtWindowClose = true,
+              actionSeed = run.seed xor 0x3333L,
+            )
+          nextPro = nextPro.copy(messages = (listOf(loanOffer) + nextPro.messages).take(40))
+          summaryLine += " · Offered loan to ${loanClub.name}"
+          val seq = nextInbox.nextSequenceNumber
+          nextInbox =
+            nextInbox.copy(
+              messages =
+                listOf(
+                  com.example.domain.model.InboxMessage(
+                    id = "teen_loan_${run.startDate}_$seq",
+                    tab = com.example.domain.model.InboxTab.PROFESSIONAL,
+                    category = com.example.domain.model.InboxCategory.COACH,
+                    sender = "Manager",
+                    title = "Loan option after tough run",
+                    body = loanOffer.body,
+                    dateIso = run.startDate,
+                    monthLabel = run.startDate.take(7),
+                    unread = true,
+                    sequenceNumber = seq,
+                  )
+                ) + nextInbox.messages,
+              nextSequenceNumber = seq + 1L,
+            )
+        } else {
+          nextPlayingAgeGroup = com.example.domain.model.AgeGroup.U21
+          val body = "You averaged $avgText over your last 8 first-team games. You're moving back to the U21 squad to regain confidence and rhythm."
+          val dropMsg =
+            ProMessage(
+              id = "teen_u21_${run.startDate}_${run.weekNumber}",
+              title = "Moved back to U21 squad",
+              body = body,
+              type = ProMessageType.INFO,
+              dateLabel = run.periodLabel,
+              unread = true,
+            )
+          nextPro =
+            nextPro.copy(
+              role = ProRole.YOUTH,
+              messages = (listOf(dropMsg) + nextPro.messages).take(40),
+            )
+          summaryLine += " · Dropped back to U21"
+          val seq = nextInbox.nextSequenceNumber
+          nextInbox =
+            nextInbox.copy(
+              messages =
+                listOf(
+                  com.example.domain.model.InboxMessage(
+                    id = "teen_u21_${run.startDate}_$seq",
+                    tab = com.example.domain.model.InboxTab.PROFESSIONAL,
+                    category = com.example.domain.model.InboxCategory.COACH,
+                    sender = "Manager",
+                    title = "Back to U21 squad",
+                    body = body,
+                    dateIso = run.startDate,
+                    monthLabel = run.startDate.take(7),
+                    unread = true,
+                    sequenceNumber = seq,
+                  )
+                ) + nextInbox.messages,
+              nextSequenceNumber = seq + 1L,
+            )
+        }
+      }
+    }
+    nextPro = nextPro.copy(teenFirstTeamRatings = nextTeenRatings)
+
     val updated =
       save.copy(
         schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
@@ -908,6 +1044,8 @@ class ProCareerEngine(
         player = player.copy(academyTier = nextAcademyTier),
         clubId = nextClubId,
         customClub = nextCustomClub,
+        playingAgeGroup = nextPlayingAgeGroup,
+        inbox = nextInbox,
         recentMatchRatings = (listOf(match.rating) + save.recentMatchRatings).take(5),
         daysSinceLastMatch = 0,
         coachTrust = nextTrust,
@@ -1025,6 +1163,30 @@ class ProCareerEngine(
     val nextRecentRatings =
       if (nextDaysSinceMatch >= FORM_DECAY_DAYS) emptyList() else save.recentMatchRatings
 
+    val advancesMonth = run.isOffSeason || run.weekNumber >= 4
+    val cleanPlan =
+      save.trainingPlan.sanitizedForPosition(
+        position = player.position,
+        hasActiveJob = false,
+        age = player.age,
+        isProMode = true,
+      )
+    val drillResult =
+      if (advancesMonth) {
+        StrikerDrillEngine.applyMonthlyDrills(
+          position = player.position,
+          attributes = attrs,
+          progress = save.drillProgress,
+          drill1Points = cleanPlan.drill1Points,
+          drill2Points = cleanPlan.drill2Points,
+        )
+      } else {
+        null
+      }
+    if (drillResult != null) {
+      attrs = drillResult.updatedAttributes
+    }
+
     // Whole-point attribute changes vs start of turn.
     val changes = mutableListOf<AttributeChange>()
     for (key in MonthSimulator.eligibleKeysFor(player.position.isGoalkeeper)) {
@@ -1054,7 +1216,6 @@ class ProCareerEngine(
     }
 
     // Calendar step
-    val advancesMonth = run.isOffSeason || run.weekNumber >= 4
     var nextIsoDate = run.startDate
     var nextAge = player.age
     var nextWeek = run.weekNumber + 1
@@ -1354,6 +1515,7 @@ class ProCareerEngine(
         stage7Notices = notices,
         isProReport = true,
         tally = save.monthTally,
+        drillSummaries = drillResult?.summaries ?: emptyList(),
       )
 
     val (nextShopState, bootNotices) =
@@ -1377,6 +1539,7 @@ class ProCareerEngine(
         showingMonthReport = !careerDoneAt23,
         proCareer = updatedPro,
         shopState = nextShopState,
+        drillProgress = drillResult?.clearedProgress ?: save.drillProgress,
       ).let { closed ->
         // A week run only closes the month (and maybe the season) when the calendar month changes.
         if (!advancesMonth) {

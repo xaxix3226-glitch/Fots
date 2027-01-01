@@ -1,5 +1,6 @@
 package com.example.domain.logic
 
+import com.example.domain.model.AgeGroup
 import com.example.domain.model.BondStatus
 import com.example.domain.model.FRIENDS_SLOT_BOND_GAIN
 import com.example.domain.model.FormLevel
@@ -293,15 +294,21 @@ object RelationshipsEngine {
         isPro && target.role == RelationshipRole.HEAD_COACH -> nextBond
         else -> save.coachTrust
       }
+    val hcEligible =
+      !isPro &&
+        target.role == RelationshipRole.HEAD_COACH &&
+        save.relationships.headCoachNoticed &&
+        nextBond >= 50 &&
+        meetsFirstTeamTrainingGamesAndGroup(save)
     val nextHcFirstTeam =
       if (!isPro && target.role == RelationshipRole.HEAD_COACH && save.relationships.headCoachNoticed) {
-        nextBond >= 50
+        hcEligible
       } else {
         save.relationships.headCoachFirstTeamTraining
       }
     val nextHcBench =
       if (!isPro && target.role == RelationshipRole.HEAD_COACH && save.relationships.headCoachNoticed && save.player.age >= 16) {
-        nextBond >= 50
+        hcEligible
       } else {
         save.relationships.headCoachBenchFlavor
       }
@@ -336,6 +343,26 @@ object RelationshipsEngine {
     for (p in save.relationships.people) {
       if (p.role == RelationshipRole.FAMILY) {
         updated = adjustBond(updated, p.id, REST_SLOT_FAMILY_BOND_GAIN)
+      }
+    }
+    return updated
+  }
+
+  /**
+   * Friends & family effort: raises all active personal bonds (family, best friend,
+   * school friend, partner) together by EFFORT_FRIENDS_BOND_PER_POINT per effort point.
+   */
+  fun applyFriendsAndFamilyEffort(save: SaveGame, points: Int): SaveGame {
+    if (points <= 0) return save
+    val delta = points * com.example.domain.model.EFFORT_FRIENDS_BOND_PER_POINT
+    var updated = save
+    for (p in save.relationships.people) {
+      if (p.role == RelationshipRole.FAMILY ||
+        p.role == RelationshipRole.BEST_FRIEND ||
+        p.role == RelationshipRole.SCHOOL_FRIEND ||
+        p.role == RelationshipRole.PARTNER
+      ) {
+        updated = adjustBond(updated, p.id, delta)
       }
     }
     return updated
@@ -457,8 +484,10 @@ object RelationshipsEngine {
     var hcBench = updated.relationships.headCoachBenchFlavor
     val headCoach = updated.relationships.headCoach
     if (!isPro && updated.player.age >= 15 && updated.clubId != null && headCoach != null) {
+      val qualifiesGroupAndGames = meetsFirstTeamTrainingGamesAndGroup(updated)
+      val meetsAttrLevel = keyAttributeAverage >= clubLevelNeeded
       if (!hcNoticed) {
-        if (lastMonthForm.ordinal >= FormLevel.GOOD.ordinal && keyAttributeAverage >= clubLevelNeeded && rng.nextDouble() < 0.15) {
+        if (qualifiesGroupAndGames && meetsAttrLevel && headCoach.bond >= 50) {
           hcNoticed = true
           notices.add("Head coach ${headCoach.name} noticed your form!")
         }
@@ -470,7 +499,13 @@ object RelationshipsEngine {
         }
       }
       val updatedHc = updated.relationships.headCoach
-      if (hcNoticed && updatedHc != null && updatedHc.bond >= 50) {
+      val qualifiesNow =
+        hcNoticed &&
+          updatedHc != null &&
+          updatedHc.bond >= 50 &&
+          qualifiesGroupAndGames &&
+          meetsAttrLevel
+      if (qualifiesNow) {
         if (!hcFirstTeam) {
           notices.add("Invited to train with the first team (+5% training gains).")
         }
@@ -539,4 +574,15 @@ object RelationshipsEngine {
         people = save.relationships.people.filterNot { it.role == RelationshipRole.AGENT }
       )
     )
+
+  /**
+   * Prompt 5 rule 2: age 15+, playing U19 or U21, and average rating 7.5+ over the last 10 games.
+   */
+  fun meetsFirstTeamTrainingGamesAndGroup(save: SaveGame): Boolean {
+    if (save.player.age < 15) return false
+    val group = save.effectivePlayingAgeGroup
+    if (group != AgeGroup.U19 && group != AgeGroup.U21) return false
+    val last10 = save.recentAcademyGames.takeLast(10)
+    return last10.size >= 10 && last10.map { it.rating }.average() >= 7.5 - 1e-9
+  }
 }

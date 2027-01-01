@@ -1,6 +1,7 @@
 package com.example.domain.logic
 
 import com.example.domain.model.ACADEMY_RELEASE_AGE
+import com.example.domain.model.AcademyGameEntry
 import com.example.domain.model.AcademyTier
 import com.example.domain.model.ActiveChallengeState
 import com.example.domain.model.ActiveMatchState
@@ -20,6 +21,11 @@ import com.example.domain.model.EnergyBand
 import com.example.domain.model.ForeignWatchEntry
 import com.example.domain.model.FormLevel
 import com.example.domain.model.INVITE_VALID_MONTHS
+import com.example.domain.model.InboxCategory
+import com.example.domain.model.InboxMessage
+import com.example.domain.model.InboxState
+import com.example.domain.model.InboxTab
+import com.example.domain.model.LeagueSeasonRecord
 import com.example.domain.model.MomentGroup
 import com.example.domain.model.PROMISE_AGE
 import com.example.domain.model.Player
@@ -164,18 +170,23 @@ class Stage7Engine(
     if (updated.clubId == null && desiredTier != null) {
       val assigned = assignStartingClub(player.nationalityId, player.academyTier, rng)
       if (assigned != null) {
+        val group = AgeGroup.forAge(player.age)
         updated = updated.copy(
           schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
           savedAtIso = savedAtIso,
           clubId = assigned.id,
-          lastClubAgeGroup = AgeGroup.forAge(player.age),
+          lastClubAgeGroup = group,
+          playingAgeGroup = updated.playingAgeGroup ?: group,
         )
       }
-    } else if (updated.clubId != null && updated.lastClubAgeGroup == null) {
+    } else if (updated.clubId != null && (updated.lastClubAgeGroup == null || updated.playingAgeGroup == null)) {
+      val natural = AgeGroup.forAge(player.age)
+      val kept = maxOf(updated.playingAgeGroup ?: updated.lastClubAgeGroup ?: natural, natural)
       updated = updated.copy(
         schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
         savedAtIso = savedAtIso,
-        lastClubAgeGroup = AgeGroup.forAge(player.age),
+        lastClubAgeGroup = kept,
+        playingAgeGroup = kept,
       )
     }
     val signed = updated.signedProContract
@@ -799,6 +810,10 @@ class Stage7Engine(
         coachTrust = newTrust,
         academyWarningActive = false,
         lastClubAgeGroup = AgeGroup.forAge(nextPlayer.age),
+        playingAgeGroup = AgeGroup.forAge(nextPlayer.age),
+        recentAcademyGames = emptyList(),
+        promotionInviteGroup = null,
+        promotionQualifyingMonths = 0,
         proPromiseClubId = updatedPromise,
         academyOffers = save.academyOffers.filterNot { it.id == offer.id },
         leagueSeason = null,
@@ -915,9 +930,6 @@ class Stage7Engine(
         currentWeek = startWeek,
         introCompleted = false,
         careerCompletedAt23 = false,
-        weeklySlots = List(com.example.domain.model.PRO_WEEKLY_SLOT_COUNT) { com.example.domain.model.PlanSlot.REST },
-        groupIntensities = save.trainingPlan.groupIntensities,
-        specialisedGroup = save.trainingPlan.specialisedGroup,
         messages = listOf(welcomeMessage),
         clubsPlayedFor = listOf(offer.clubName),
         rolesHeld = listOf(ProRole.YOUTH),
@@ -932,6 +944,13 @@ class Stage7Engine(
         clubId = offer.clubId,
         customClub = nextCustomClub,
         player = save.player.copy(academyTier = offer.tier.toAcademyTier()),
+        trainingPlan =
+          save.trainingPlan.sanitizedForPosition(
+            position = save.player.position,
+            hasActiveJob = false,
+            age = save.player.age,
+            isProMode = true,
+          ),
         proContractOffer = null,
         signedProContract = summary,
         proCareer = initialProCareer,
@@ -983,6 +1002,8 @@ class Stage7Engine(
     friendsSlots: Int,
     bigSuccesses: Int,
     rng: Random = Random.Default,
+    restSlots: Int = 0,
+    spentTimeIds: Set<String> = emptySet(),
   ): Pair<SaveGame, List<String>> {
     val notices = mutableListOf<String>()
     var player = save.player
@@ -991,12 +1012,21 @@ class Stage7Engine(
     var harmony = save.teammateHarmony
     var warning = save.academyWarningActive
     var lastAgeGroup = save.lastClubAgeGroup
+    var playingGroup = save.playingAgeGroup ?: lastAgeGroup
+    var recentGames = save.recentAcademyGames
+    var inviteGroup = save.promotionInviteGroup
+    var qualMonths = save.promotionQualifyingMonths
+    var updatedInbox = save.inbox
+    var updatedRelationships = save.relationships
+    var updatedLeagueSeason = save.leagueSeason
+    var archivedLeagueSeason = save.lastCompletedLeagueSeason
     var promiseClubId = save.proPromiseClubId
     var proOffer = save.proContractOffer
     var watchlist = save.foreignWatchlist
     var invites = save.trialInvites
     var lastSeasonYear = save.lastSeasonYearChecked
     var academyTier = player.academyTier
+    var newManagerThisMonth = false
 
     // Visibility -2 in a month with no match.
     var vis = player.hiddenScoutVisibility
@@ -1030,6 +1060,10 @@ class Stage7Engine(
             warning = false
             promiseClubId = null
             lastAgeGroup = null
+            playingGroup = null
+            recentGames = emptyList()
+            inviteGroup = null
+            qualMonths = 0
             proOffer = null
           } else {
             warning = true
@@ -1044,20 +1078,177 @@ class Stage7Engine(
       // Check age group transition & 10% yearly coach change (only if still at a club).
       val activeClub = getClub(save.copy(clubId = clubId))
       if (activeClub != null) {
-        val newGroup = AgeGroup.forAge(nextAge)
+        val naturalGroup = AgeGroup.forAge(nextAge)
+        val prevPlaying = playingGroup ?: lastAgeGroup ?: naturalGroup
+        // Never move a player back down due to the monthly age check!
+        val effectiveGroup = maxOf(prevPlaying, naturalGroup)
         val yearNum = nextIsoDate.substring(0, 4).toInt()
-        if (lastAgeGroup != null && newGroup != lastAgeGroup) {
+        val monthNum = nextIsoDate.substring(5, 7).toIntOrNull() ?: 8
+        val monthLabel = nextIsoDate.substring(0, 7)
+
+        if (playingGroup != null && effectiveGroup > prevPlaying) {
           trust = newCoachTrust(player.reputation)
-          notices.add("Moved up to ${newGroup.displayName} with a new coach.")
-          lastAgeGroup = newGroup
-        } else if (enteredJanuary && lastSeasonYear != yearNum) {
-          lastSeasonYear = yearNum
-          if (rng.nextDouble() < 0.10) {
-            trust = newCoachTrust(player.reputation)
-            notices.add("${activeClub.name} appointed a new youth coach.")
+          val msg = "Moved up to ${effectiveGroup.displayName} with a new coach."
+          notices.add(msg)
+          updatedInbox =
+            appendCoachInboxMessage(
+              inbox = updatedInbox,
+              dateIso = nextIsoDate,
+              monthLabel = monthLabel,
+              title = "Moved up to ${effectiveGroup.displayName}",
+              body = "You've aged into ${effectiveGroup.displayName} at ${activeClub.name}. A new coach is now watching your progress.",
+            )
+          if (inviteGroup != null && inviteGroup <= effectiveGroup) {
+            inviteGroup = null
+            qualMonths = 0
+          }
+          playingGroup = effectiveGroup
+          lastAgeGroup = effectiveGroup
+        } else {
+          if (playingGroup == null) playingGroup = effectiveGroup
+          if (lastAgeGroup == null) lastAgeGroup = effectiveGroup
+          if (enteredJanuary && lastSeasonYear != yearNum) {
+            lastSeasonYear = yearNum
+            if (rng.nextDouble() < 0.10) {
+              trust = newCoachTrust(player.reputation)
+              newManagerThisMonth = true
+              notices.add("${activeClub.name} appointed a new youth coach.")
+            }
           }
         }
-        if (lastAgeGroup == null) lastAgeGroup = newGroup
+
+        // Performance-based academy age-group progression (from age 13, no pro contract).
+        if (nextAge >= 13 && save.signedProContract == null) {
+          val curGroup = playingGroup ?: effectiveGroup
+          var demotedThisMonth = false
+
+          // Prompt 4: If averaging under 6.5 over 8 games up there, send back (never below age group).
+          if (curGroup > naturalGroup) {
+            val gamesUpThere = recentGames.filter { it.ageGroup == curGroup }.takeLast(8)
+            if (gamesUpThere.size >= 8 && gamesUpThere.map { it.rating }.average() < 6.5 - 1e-9) {
+              val targetGroup = maxOf(naturalGroup, curGroup.previousGroup() ?: curGroup)
+              if (targetGroup < curGroup) {
+                demotedThisMonth = true
+                playingGroup = targetGroup
+                lastAgeGroup = targetGroup
+                inviteGroup = null
+                qualMonths = 0
+                recentGames = emptyList()
+                trust = newCoachTrust(player.reputation)
+                archivedLeagueSeason = updatedLeagueSeason ?: archivedLeagueSeason
+                updatedLeagueSeason =
+                  LeagueAndRivalsEngine.createLeagueSeason(
+                    save = save.copy(player = player.copy(age = nextAge), clubId = activeClub.id, playingAgeGroup = targetGroup),
+                    allClubs = clubs,
+                    playerClub = activeClub,
+                    startYear = LeagueAndRivalsEngine.seasonStartYearForDate(yearNum, monthNum),
+                    isMidSeasonJanJoin = monthNum in 1..5,
+                    seed = rng.nextLong(),
+                    ageGroup = targetGroup,
+                  )
+                val msg = "Moved back to ${targetGroup.displayName} to rebuild form."
+                notices.add(msg)
+                updatedInbox =
+                  appendCoachInboxMessage(
+                    inbox = updatedInbox,
+                    dateIso = nextIsoDate,
+                    monthLabel = monthLabel,
+                    title = "Back to ${targetGroup.displayName}",
+                    body = "Your last 8 games in ${curGroup.displayName} averaged under 6.5. You're moving back to ${targetGroup.displayName} to rebuild your form and confidence.",
+                  )
+              }
+            }
+          }
+
+          // Steps 3 & 4: Check last 8 academy games monthly for invite + 2 more months to move up.
+          val nextGroup = (playingGroup ?: curGroup).nextGroup()
+          if (!demotedThisMonth && nextGroup != null) {
+            val last8 = recentGames.takeLast(8)
+            val qualifies =
+              if (last8.size >= 8) {
+                if (MomentGroup.fromPosition(player.position).isDefensive) {
+                  last8.map { it.rating }.average() >= 7.5
+                } else {
+                  last8.map { (it.goals + it.assists).toDouble() }.average() >= 1.0
+                }
+              } else {
+                false
+              }
+
+            if (qualifies) {
+              if (inviteGroup != nextGroup) {
+                inviteGroup = nextGroup
+                qualMonths = 0
+                val msg = "Invited to train with ${nextGroup.displayName}!"
+                notices.add(msg)
+                updatedInbox =
+                  appendCoachInboxMessage(
+                    inbox = updatedInbox,
+                    dateIso = nextIsoDate,
+                    monthLabel = monthLabel,
+                    title = "${nextGroup.displayName} training invite",
+                    body = "The coaches have noticed your form over the last 8 academy games. You're invited to train with ${nextGroup.displayName}. Keep this level for 2 more months to earn the move up.",
+                  )
+              } else {
+                qualMonths += 1
+                if (qualMonths >= 2) {
+                  playingGroup = nextGroup
+                  lastAgeGroup = nextGroup
+                  inviteGroup = null
+                  qualMonths = 0
+                  recentGames = emptyList()
+                  trust = newCoachTrust(player.reputation)
+                  archivedLeagueSeason = updatedLeagueSeason ?: archivedLeagueSeason
+                  updatedLeagueSeason =
+                    LeagueAndRivalsEngine.createLeagueSeason(
+                      save = save.copy(player = player.copy(age = nextAge), clubId = activeClub.id, playingAgeGroup = nextGroup),
+                      allClubs = clubs,
+                      playerClub = activeClub,
+                      startYear = LeagueAndRivalsEngine.seasonStartYearForDate(yearNum, monthNum),
+                      isMidSeasonJanJoin = monthNum in 1..5,
+                      seed = rng.nextLong(),
+                      ageGroup = nextGroup,
+                    )
+                  val msg = "Promoted to ${nextGroup.displayName} with a new coach and league!"
+                  notices.add(msg)
+                  updatedInbox =
+                    appendCoachInboxMessage(
+                      inbox = updatedInbox,
+                      dateIso = nextIsoDate,
+                      monthLabel = monthLabel,
+                      title = "Moved up to ${nextGroup.displayName}",
+                      body = "You kept your level for 2 months after the invite. You're officially moving up to ${nextGroup.displayName} with a new coach, stronger teammates and opponents, and a new league table.",
+                    )
+                } else {
+                  val msg = "Strong form with ${nextGroup.displayName} — 1 more month to earn promotion."
+                  notices.add(msg)
+                  updatedInbox =
+                    appendCoachInboxMessage(
+                      inbox = updatedInbox,
+                      dateIso = nextIsoDate,
+                      monthLabel = monthLabel,
+                      title = "${nextGroup.displayName} trial update",
+                      body = "You kept your level this month while training with ${nextGroup.displayName}. One more strong month earns your permanent move up.",
+                    )
+                }
+              }
+            } else if (inviteGroup != null) {
+              val oldInvite = inviteGroup
+              inviteGroup = null
+              qualMonths = 0
+              val msg = "${oldInvite.displayName} training invite paused after a dip in form."
+              notices.add(msg)
+              updatedInbox =
+                appendCoachInboxMessage(
+                  inbox = updatedInbox,
+                  dateIso = nextIsoDate,
+                  monthLabel = monthLabel,
+                  title = "${oldInvite.displayName} invite paused",
+                  body = "Your last 8 games dipped below the ${oldInvite.displayName} standard. Hit that level again to earn another invite.",
+                )
+            }
+          }
+        }
 
         // Age 20 release without contract.
         if (nextAge >= ACADEMY_RELEASE_AGE && save.signedProContract == null) {
@@ -1067,6 +1258,10 @@ class Stage7Engine(
           warning = false
           promiseClubId = null
           lastAgeGroup = null
+          playingGroup = null
+          recentGames = emptyList()
+          inviteGroup = null
+          qualMonths = 0
           proOffer = null
         }
       }
@@ -1122,8 +1317,23 @@ class Stage7Engine(
 
       if (nextAge >= minProAge && proOffer == null) {
         val promiseHonoured = promiseClubId == activeClubForContract.id && trust >= 45
-        val standardEarned = keyAvg >= needed + 1.0 && trust >= 55
-        if (promiseHonoured || standardEarned) {
+        val openingReason =
+          if (!promiseHonoured) {
+            evaluateDebutOfferOpening(
+              age = nextAge,
+              nationId = player.nationalityId,
+              clubTier = activeClubForContract.tier,
+              recentGames = recentGames,
+              coachTrust = trust,
+              keyAttributeAverage = keyAvg,
+              clubLevelNeeded = needed,
+              newManagerThisMonth = newManagerThisMonth,
+              rng = rng,
+            )
+          } else {
+            null
+          }
+        if (promiseHonoured || openingReason != null) {
           proOffer =
             ClubOffer(
               id = "pro_${activeClubForContract.id}_$nextIsoDate",
@@ -1137,13 +1347,26 @@ class Stage7Engine(
               isPromiseHonoured = promiseHonoured,
               offeredDate = nextIsoDate,
             )
-          notices.add(
-            if (promiseHonoured) {
-              "${activeClubForContract.name} honoured their written promise with a pro contract offer!"
-            } else {
-              "${activeClubForContract.name} offered you your first pro contract!"
+          val msgText =
+            when {
+              promiseHonoured ->
+                "${activeClubForContract.name} honoured their written promise with a pro contract offer!"
+              openingReason == OpeningReason.INJURY ->
+                "An injury in the first team opened a spot! ${activeClubForContract.name} offered you a pro contract."
+              openingReason == OpeningReason.POOR_FORM ->
+                "Poor form ahead of you opened a spot! ${activeClubForContract.name} offered you a pro contract."
+              else ->
+                "The new manager wants to give you a chance! ${activeClubForContract.name} offered you a pro contract."
             }
-          )
+          notices.add(msgText)
+          updatedInbox =
+            appendCoachInboxMessage(
+              inbox = updatedInbox,
+              dateIso = nextIsoDate,
+              monthLabel = nextIsoDate.substring(0, 7),
+              title = "First-team debut & pro contract offer",
+              body = msgText,
+            )
         }
       }
     }
@@ -1159,12 +1382,18 @@ class Stage7Engine(
         teammateHarmony = harmony,
         academyWarningActive = warning,
         lastClubAgeGroup = lastAgeGroup,
+        playingAgeGroup = playingGroup,
+        recentAcademyGames = recentGames,
+        promotionInviteGroup = inviteGroup,
+        promotionQualifyingMonths = qualMonths,
+        inbox = updatedInbox,
         proPromiseClubId = promiseClubId,
         proContractOffer = proOffer,
         foreignWatchlist = watchlist,
         trialInvites = invites,
         lastSeasonYearChecked = lastSeasonYear,
-        leagueSeason = if (clubId != save.clubId) null else save.leagueSeason,
+        leagueSeason = if (clubId != save.clubId) null else updatedLeagueSeason,
+        lastCompletedLeagueSeason = archivedLeagueSeason,
         activeAcademyWeekRun = if (clubId != save.clubId) null else save.activeAcademyWeekRun,
         academyWeeklyState =
           if (clubId != save.clubId) {
@@ -1179,13 +1408,166 @@ class Stage7Engine(
           },
         scoutNotices = (save.scoutNotices + notices).takeLast(12),
       )
-    return nextSave to notices
+
+    // Prompt 5 rule 1: call RelationshipsEngine.applyMonthlyDecayAndChecks monthly in the academy
+    // with the player's real key attribute average and club level needed.
+    val activeAcademyClub = getClub(nextSave)
+    val finalSave =
+      if (save.signedProContract == null && save.proCareer == null && activeAcademyClub != null) {
+        val realKeyAvg = archetypeKeyAverage(nextSave.player.copy(age = nextAge))
+        val realClubLevel = clubLevel(nextAge, activeAcademyClub)
+        val (afterRel, relNotices) =
+          RelationshipsEngine.applyMonthlyDecayAndChecks(
+            save = nextSave.copy(player = nextSave.player.copy(age = nextAge)),
+            hadRest = restSlots > 0,
+            hadFriends = friendsSlots > 0,
+            spentTimeIds = spentTimeIds,
+            lastMonthForm = nextSave.currentForm,
+            keyAttributeAverage = realKeyAvg,
+            clubLevelNeeded = realClubLevel,
+            rng = rng,
+          )
+        updatedRelationships = afterRel.relationships
+        notices.addAll(relNotices)
+        afterRel.copy(
+          player = afterRel.player.copy(age = nextSave.player.age),
+          relationships = updatedRelationships,
+          scoutNotices = (afterRel.scoutNotices + relNotices).takeLast(12),
+        )
+      } else {
+        nextSave
+      }
+    return finalSave to notices
+  }
+
+  private fun appendCoachInboxMessage(
+    inbox: InboxState,
+    dateIso: String,
+    monthLabel: String,
+    title: String,
+    body: String,
+  ): InboxState {
+    val seq = inbox.nextSequenceNumber
+    val msg =
+      InboxMessage(
+        id = "age_group_${dateIso}_$seq",
+        tab = InboxTab.PROFESSIONAL,
+        category = InboxCategory.COACH,
+        sender = "Head Coach",
+        title = title,
+        body = body,
+        dateIso = dateIso,
+        monthLabel = monthLabel,
+        unread = true,
+        sequenceNumber = seq,
+      )
+    return inbox.copy(
+      messages = listOf(msg) + inbox.messages,
+      nextSequenceNumber = seq + 1L,
+    )
+  }
+
+  enum class OpeningReason {
+    INJURY,
+    POOR_FORM,
+    NEW_MANAGER,
   }
 
   companion object {
     const val EFFECT_SCOUT_MAGNET: String = "noticed_more"
     const val TRIAL_CHALLENGE_PASS_RATING: Double = 7.5
     const val TRIAL_CHALLENGE_FAIL_RATING: Double = 5.0
+    const val DEBUT_MIN_AVG_RATING: Double = 7.8
+    const val DEBUT_GAMES_REQUIRED: Int = 10
+
+    fun debutTrustRequired(tier: ClubTier): Int =
+      when (tier) {
+        ClubTier.C -> 68
+        ClubTier.B -> 74
+        ClubTier.A -> 80
+      }
+
+    fun debutAttributeOffset(tier: ClubTier): Double =
+      when (tier) {
+        ClubTier.C -> -0.5
+        ClubTier.B -> 0.0
+        ClubTier.A -> 0.5
+      }
+
+    fun debutOpeningChance(tier: ClubTier): Double =
+      when (tier) {
+        ClubTier.C -> 0.16
+        ClubTier.B -> 0.10
+        ClubTier.A -> 0.05
+      }
+
+    fun debutBreakthroughChance(age: Int, tier: ClubTier): Double =
+      when {
+        age <= 15 -> 0.0
+        age == 16 -> when (tier) {
+          ClubTier.C -> 0.04
+          ClubTier.B -> 0.02
+          ClubTier.A -> 0.01
+        }
+        age == 17 -> when (tier) {
+          ClubTier.C -> 0.16
+          ClubTier.B -> 0.09
+          ClubTier.A -> 0.05
+        }
+        age == 18 -> when (tier) {
+          ClubTier.C -> 0.55
+          ClubTier.B -> 0.38
+          ClubTier.A -> 0.24
+        }
+        age == 19 -> when (tier) {
+          ClubTier.C -> 0.72
+          ClubTier.B -> 0.54
+          ClubTier.A -> 0.36
+        }
+        else -> when (tier) {
+          ClubTier.C -> 0.75
+          ClubTier.B -> 0.60
+          ClubTier.A -> 0.40
+        }
+      }
+
+    /**
+     * Prompt 5 rules 3 & 5: evaluates whether a youth player earns a first-team debut / pro offer
+     * this month. Returns the opening reason when offered, or null otherwise.
+     */
+    fun evaluateDebutOfferOpening(
+      age: Int,
+      nationId: String,
+      clubTier: ClubTier,
+      recentGames: List<AcademyGameEntry>,
+      coachTrust: Int,
+      keyAttributeAverage: Double,
+      clubLevelNeeded: Double,
+      newManagerThisMonth: Boolean,
+      rng: Random,
+    ): OpeningReason? {
+      if (age < 16 || age < minProContractAge(nationId)) return null
+      val last10 = recentGames.takeLast(DEBUT_GAMES_REQUIRED)
+      if (last10.size < DEBUT_GAMES_REQUIRED) return null
+      if (last10.map { it.rating }.average() < DEBUT_MIN_AVG_RATING - 1e-9) return null
+      if (coachTrust < debutTrustRequired(clubTier)) return null
+      if (keyAttributeAverage < clubLevelNeeded + debutAttributeOffset(clubTier)) return null
+
+      val opening =
+        if (newManagerThisMonth) {
+          OpeningReason.NEW_MANAGER
+        } else {
+          val roll = rng.nextDouble()
+          val chance = debutOpeningChance(clubTier)
+          when {
+            roll < chance * 0.625 -> OpeningReason.INJURY
+            roll < chance -> OpeningReason.POOR_FORM
+            else -> null
+          }
+        } ?: return null
+
+      return if (rng.nextDouble() < debutBreakthroughChance(age, clubTier)) opening else null
+    }
 
     fun clubLevel(age: Int, tier: ClubTier): Double {
       val baseC = 3.0 + (age - 12) * 1.1

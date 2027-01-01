@@ -54,6 +54,7 @@ import com.squareup.moshi.Types
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -209,7 +210,7 @@ class Prompt12Test {
         isFinal = false,
         dayMode = null,
         seed = 99L,
-        cameoMaxMoments = 2,
+        isStarter = false,
         teamName = "Kaizer Chiefs Youth",
         opponentName = "Orlando Pirates Youth",
       )
@@ -502,10 +503,13 @@ class Prompt12Test {
     val avgRatio = addedTotal.toDouble() / baseTotal
     assertTrue("Expected ~20% extra moments ratio, got $avgRatio", avgRatio in 0.10..0.35)
 
-    // Verify Trial match finalization deducts the extra 5 energy from Work harder (on top of startTrialDay's 10)
+    // Verify Trial match finalization deducts the minutes-scaled extra energy from Work harder (on top of startTrialDay's 10)
     val workMatch =
       engine.applyHalfTimeChoice(player, firstHalfState, HalfTimeChoice.WORK_HARDER)
         .let { engine.simRest(player, it, FormLevel.AVERAGE) }
+    val expectedScaledExtra = ((5 * workMatch.minutesPlayed) / 90.0).roundToInt().coerceAtLeast(0)
+    assertTrue("Expected Work harder extra energy to be positive", workMatch.extraEnergyCost > 0)
+    assertEquals(expectedScaledExtra, workMatch.extraEnergyCost)
     val saveWithTrial =
       SaveGame(
         savedAtIso = "2027-03-01T00:00:00Z",
@@ -524,9 +528,9 @@ class Prompt12Test {
           ),
       )
     val afterTrial = s7.finalizeTrialMatch(saveWithTrial, "2027-03-01T00:00:00Z")
-    assertEquals(80 - 5, afterTrial.player.energy)
+    assertEquals(80 - workMatch.extraEnergyCost, afterTrial.player.energy)
 
-    // Verify Coordinator tournament match finalization also deducts extra 5 energy
+    // Verify Coordinator tournament match finalization also deducts the minutes-scaled extra energy
     val saveWithTournament =
       SaveGame(
         savedAtIso = "2027-03-01T00:00:00Z",
@@ -544,7 +548,7 @@ class Prompt12Test {
         activeTournamentMatch = workMatch.copy(context = MatchContextType.TOURNAMENT_MATCH),
       )
     val afterTournament = coordinator.finalizeTournamentMatch(saveWithTournament, "2027-03-01T00:00:00Z")
-    assertEquals(90 - 5, afterTournament.player.energy)
+    assertEquals(90 - workMatch.extraEnergyCost, afterTournament.player.energy)
   }
 
   @Test

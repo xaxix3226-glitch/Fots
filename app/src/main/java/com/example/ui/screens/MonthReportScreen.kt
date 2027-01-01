@@ -436,6 +436,35 @@ fun MonthReportScreen(
           }
         }
 
+        // Striker training drills summary
+        if (report.drillSummaries.isNotEmpty()) {
+          Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, NavyOutlineSubtle),
+            modifier = Modifier.fillMaxWidth().testTag("report_striker_drills_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(20.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Text(
+                text = "Striker drills",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              report.drillSummaries.forEachIndexed { idx, line ->
+                if (idx > 0) HorizontalDivider(color = NavyOutlineSubtle)
+                Text(
+                  text = line,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+              }
+            }
+          }
+        }
+
         // Injuries (only shown if any occurred or recovered)
         if (
           report.newInjuries.isNotEmpty() ||

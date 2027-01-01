@@ -340,7 +340,7 @@ class Stage6Test {
         wealth = FamilyWealth.STRUGGLING,
         money = 10L,
         activeJobId = job.id,
-        plan = MonthlyPlan.defaultRest().sanitizedForPosition(Position.ST, job.slots, 15),
+        plan = MonthlyPlan(jobPoints = 3, restPoints = 12).sanitizedForPosition(Position.ST, hasActiveJob = true, age = 15),
       )
     val afterMonth = coordinator.startOrResumeMonth(saveWithJob, "2027-07-01T00:00:00Z", seed = 77L)
     // Allowance (20) + Kids' coach pay (200) = 220 -> 10 + 220 = 230
@@ -367,45 +367,21 @@ class Stage6Test {
   }
 
   @Test
-  fun `school report card Fast Learner block hysteresis and age 18 stop work`() {
+  fun `school remains frozen with no grade decay or tournament blocking`() {
     val coordinator = makeCoordinator()
 
-    // June report card with Fast Learner (4.5/study slot -> 2 slots = +9, minus 4 monthly decay = +5 -> 75)
-    val studyPlan = MonthlyPlan(slots = List(2) { PlanSlot.STUDY } + List(14) { PlanSlot.REST })
-    val juneSave = sampleSave(age = 15, gameDate = "2027-06-01", school = 70, skills = listOf("fast_learner"), plan = studyPlan)
+    val juneSave = sampleSave(age = 15, gameDate = "2027-06-01", school = 70, skills = listOf("fast_learner"))
     val afterJune = coordinator.startOrResumeMonth(juneSave, "2027-07-01T00:00:00Z", seed = 42L)
-    assertEquals(75, afterJune.player.school)
-    assertNotNull(afterJune.lastMonthReport?.reportCard)
-    assertEquals("June", afterJune.lastMonthReport!!.reportCard!!.monthName)
-    assertEquals(75, afterJune.lastMonthReport?.reportCard?.score)
-    assertEquals("Good", afterJune.lastMonthReport?.reportCard?.band)
+    assertEquals(70, afterJune.player.school)
+    assertNull(afterJune.lastMonthReport?.reportCard)
     assertFalse(afterJune.tournamentsBlockedBySchool)
 
-    // School < 40 blocks tournaments; stays blocked at 42; clears at >= 45.
-    val lowSchool = sampleSave(age = 15, gameDate = "2027-11-01", school = 40)
+    // Even with low school, tournaments are never blocked while school is frozen.
+    val lowSchool = sampleSave(age = 15, gameDate = "2027-11-01", school = 20, tournamentsBlocked = true)
     val afterLow = coordinator.startOrResumeMonth(lowSchool, "2027-12-01T00:00:00Z", seed = 42L)
-    assertEquals(36, afterLow.player.school)
-    assertTrue(afterLow.tournamentsBlockedBySchool)
-    assertEquals("Struggling", afterLow.lastMonthReport!!.reportCard!!.band)
-
-    // Recover to 42 (still blocked because threshold to unblock is 45).
-    val study3 = MonthlyPlan(slots = List(3) { PlanSlot.STUDY } + List(13) { PlanSlot.REST })
-    val stillBlocked = coordinator.startOrResumeMonth(afterLow.copy(trainingPlan = study3), "2028-01-01T00:00:00Z", seed = 42L)
-    assertEquals(41, stillBlocked.player.school)
-    assertTrue(stillBlocked.tournamentsBlockedBySchool)
-
-    // Recover to 46 -> unblocked!
-    val unblocked = coordinator.startOrResumeMonth(stillBlocked.copy(trainingPlan = study3), "2028-02-01T00:00:00Z", seed = 42L)
-    assertEquals(46, unblocked.player.school)
-    assertFalse(unblocked.tournamentsBlockedBySchool)
-
-    // At age 18, school decay, report cards, and tournament blocks stop permanently.
-    val adult = sampleSave(age = 18, gameDate = "2030-06-01", school = 20, tournamentsBlocked = true)
-    val afterAdult = coordinator.startOrResumeMonth(adult, "2030-07-01T00:00:00Z", seed = 42L)
-    assertEquals(20, afterAdult.player.school)
-    assertNull(afterAdult.lastMonthReport?.reportCard)
-    assertNull(afterAdult.lastMonthReport?.schoolAfter)
-    assertFalse(afterAdult.tournamentsBlockedBySchool)
+    assertEquals(20, afterLow.player.school)
+    assertFalse(afterLow.tournamentsBlockedBySchool)
+    assertTrue(coordinator.canEnterTournament(afterLow, TournamentOffer("t1", "Township Cup", 3, 100L)).first)
   }
 
   @Test
@@ -424,14 +400,13 @@ class Stage6Test {
     val sadDec = fSad.attributeGains.getValue(AttributeKey.DECISIONS)
     assertEquals(0.8, sadDec / happyDec, 1e-6)
 
-    // Training gain check via Stage6MonthCoordinator (1 Attacking slot, same seed, no injury).
+    // Training gain check via Stage6MonthCoordinator (CM with 5-pt Passing drill, same seed, no injury).
     val coordinator = makeCoordinator(assets)
-    val trainOne = MonthlyPlan(slots = listOf(PlanSlot.train(AttributeGroup.ATTACKING)) + List(15) { PlanSlot.REST })
-    // Start sad player at happiness=10 so after -3 decay and interleaved Rest slots (+2 each) it is still < 40.
-    val afterHappyTrain = coordinator.startOrResumeMonth(sampleSave(happiness = 80, plan = trainOne), "2027-07-01T00:00:00Z", seed = 555L)
-    val afterSadTrain = coordinator.startOrResumeMonth(sampleSave(happiness = 10, plan = trainOne), "2027-07-01T00:00:00Z", seed = 555L)
-    val happyGain = afterHappyTrain.player.attributes.attacking.shooting.progress
-    val sadGain = afterSadTrain.player.attributes.attacking.shooting.progress
+    val trainOne = MonthlyPlan(drill1Points = 5, drill1Group = AttributeGroup.PASSING_AND_SET_PIECES, restPoints = 10)
+    val afterHappyTrain = coordinator.startOrResumeMonth(sampleSave(position = Position.CM, happiness = 80, plan = trainOne), "2027-07-01T00:00:00Z", seed = 555L)
+    val afterSadTrain = coordinator.startOrResumeMonth(sampleSave(position = Position.CM, happiness = 10, plan = trainOne), "2027-07-01T00:00:00Z", seed = 555L)
+    val happyGain = afterHappyTrain.player.attributes.passingAndSetPieces.passing.progress
+    val sadGain = afterSadTrain.player.attributes.passingAndSetPieces.passing.progress
     assertTrue(happyGain > 0.0)
     assertEquals(0.8, sadGain / happyGain, 1e-6)
   }

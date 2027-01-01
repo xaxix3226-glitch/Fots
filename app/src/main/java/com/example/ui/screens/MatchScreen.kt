@@ -468,6 +468,21 @@ private fun PreMatchContent(
                 .testTag("match_opponent_label"),
           )
         }
+        if (match.tightlyMarked) {
+          Surface(
+            shape = MaterialTheme.shapes.small,
+            color = NavySurfaceElevated,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+            modifier = Modifier.fillMaxWidth().testTag("match_tightly_marked_banner"),
+          ) {
+            Text(
+              text = stringResource(id = R.string.label_match_tightly_marked),
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+          }
+        }
         HorizontalDivider(color = NavyOutlineSubtle)
         Row(
           modifier = Modifier.fillMaxWidth(),

@@ -68,15 +68,18 @@ class MonthSimulator(
     random: Random = Random.Default,
   ): SimulationOutput {
     val player = save.player
-    val plan = save.trainingPlan.sanitizedForPosition(player.position)
+    val plan =
+      save.trainingPlan.sanitizedForPosition(
+        position = player.position,
+        hasActiveJob = false,
+        age = player.age,
+        isProMode = false,
+      )
     val startAttributes = player.attributes
     val startDate = player.gameDate
     val monthLabel = GameCalendar.formatMonthYear(startDate)
 
-    // Precompute special skill boosts & injury effects.
     val ownedSkills = player.specialSkills.mapNotNull { skillById[it] }
-    val boostedAttributes: Set<AttributeKey> =
-      ownedSkills.flatMapTo(mutableSetOf()) { it.bonuses.keys }
     val hasIronJoints = ownedSkills.any { it.effectId == EFFECT_FEWER_INJURIES }
     val hasQuickHealer = ownedSkills.any { it.effectId == EFFECT_SHORTER_INJURIES }
 
@@ -88,116 +91,112 @@ class MonthSimulator(
     var hadAnyInjuredDaysThisMonth = activeInjuries.isNotEmpty()
     val recoveredInjuryNames = mutableListOf<String>()
 
-    // Recover 50 energy at start of month, max 100.
     var energy = min(PlayerBounds.MAX_METER, player.energy + MONTHLY_ENERGY_RECOVERY)
     val startEnergyAfterRecovery = energy
-
-    val workingValues: MutableMap<AttributeKey, AttributeValue> =
-      eligibleKeysFor(player.position.isGoalkeeper).associateWithTo(mutableMapOf()) { key ->
-        player.attributes.valueOf(key)!!
-      }
-
-    // Interleave planned slots evenly across the 16 positions in the month.
-    val groupSlots =
-      plan.slots.map { slot ->
-        if (slot.type == com.example.domain.model.SlotActivityType.TRAIN) slot.group else null
-      }
-    val orderedSlots = interleaveSlots(groupSlots)
+    val restBonusPerPoint = ShopEngine.restDayEnergyBonus(save)
     val executedSlotsByGroup = mutableMapOf<AttributeGroup, Int>()
     val newInjuries = mutableListOf<Injury>()
     var majorLossAttribute: AttributeKey? = null
     val placeTier = player.academyTier ?: AcademyTier.NONE
+    var workingAttrs = startAttributes
+    var happiness = player.happiness
 
-    for (rawSlotGroup in orderedSlots) {
-      val currentlyInjured = activeInjuries.any { it.remainingDays > EPSILON }
-      if (currentlyInjured) {
-        hadAnyInjuredDaysThisMonth = true
-        // Each passing slot counts as Rest and reduces active injury days by 30/16.
-        energy = (energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(save)).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
-        val iterator = activeInjuries.iterator()
-        while (iterator.hasNext()) {
-          val state = iterator.next()
-          state.remainingDays -= DAYS_PER_SLOT
-          if (state.remainingDays <= EPSILON) {
-            recoveredInjuryNames.add(state.injury.name)
-            iterator.remove()
+    if (hadAnyInjuredDaysThisMonth) {
+      // Injured months heal 30 days and restore Rest effort without training/injury rolls.
+      val totalRest = plan.restPoints * (com.example.domain.model.EFFORT_REST_ENERGY_RESTORE + restBonusPerPoint)
+      energy = (energy + totalRest).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
+      val iterator = activeInjuries.iterator()
+      while (iterator.hasNext()) {
+        val state = iterator.next()
+        state.remainingDays -= MONTH_DURATION_DAYS.toDouble()
+        if (state.remainingDays <= EPSILON) {
+          recoveredInjuryNames.add(state.injury.name)
+          iterator.remove()
+        }
+      }
+    } else {
+      fun executeDrillEffort(slotIndex: Int, points: Int, chosenGroup: AttributeGroup?) {
+        if (points <= 0) return
+        val currentlyInjured = activeInjuries.any { it.remainingDays > EPSILON }
+        if (currentlyInjured) {
+          hadAnyInjuredDaysThisMonth = true
+          return
+        }
+        val preEnergy = energy
+        val energyBand = EnergyBand.fromEnergy(preEnergy)
+        if (!StrikerDrillEngine.isEligible(player.position)) {
+          val group = chosenGroup ?: EffortPlannerEngine.defaultDrillGroupFor(player.position, slotIndex)
+          workingAttrs =
+            EffortPlannerEngine.applyNonStrikerDrill(
+              attributes = workingAttrs,
+              group = group,
+              points = points,
+              placeTier = placeTier,
+              hiddenGrowthRate = player.hiddenGrowthRate,
+              energyBand = energyBand,
+              happiness = happiness,
+              save = save,
+              skillById = skillById,
+            )
+          executedSlotsByGroup[group] = (executedSlotsByGroup[group] ?: 0) + 1
+        } else {
+          val stSlot = save.drillProgress.normalizedSlots()[slotIndex]
+          for (grp in StrikerDrillEngine.trainedGroupsForSlot(stSlot)) {
+            executedSlotsByGroup[grp] = (executedSlotsByGroup[grp] ?: 0) + 1
           }
         }
-        continue
-      }
-
-      if (rawSlotGroup == null) {
-        energy = (energy + REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(save)).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
-        continue
-      }
-
-      val intensity = plan.intensityFor(rawSlotGroup)
-      val energyBand = EnergyBand.fromEnergy(energy)
-      val groupSlotIndex = (executedSlotsByGroup[rawSlotGroup] ?: 0) + 1
-      executedSlotsByGroup[rawSlotGroup] = groupSlotIndex
-
-      // Apply training gain to every attribute in the group.
-      val groupKeys = AttributeKey.entries.filter { it.group == rawSlotGroup }
-      for (key in groupKeys) {
-        val current = workingValues[key] ?: continue
-        if (current.value >= AttributeBounds.MAX_VALUE) {
-          workingValues[key] = AttributeValue(AttributeBounds.MAX_VALUE, 0.0)
-          continue
-        }
-        val gain =
-          computeSlotGain(
-            currentValue = current.value,
-            group = rawSlotGroup,
-            intensityMultiplier = intensity.gainMultiplier,
-            placeTier = placeTier,
-            hiddenGrowthRate = player.hiddenGrowthRate,
-            randomFactor = random.nextDouble() * 0.4 + 0.8,
-            groupSlotNumber = groupSlotIndex,
-            hasSkillBoost = key in boostedAttributes,
-            energyBand = energyBand,
-            specialisedGroup = plan.specialisedGroup,
-          ) * ShopEngine.trainYourselfMultiplier(save, rawSlotGroup)
-        workingValues[key] = applyPositiveProgress(current, gain)
-      }
-
-      // Roll injury chance using pre-slot energy band.
-      val injuryChance =
-        computeInjuryChance(
-          baseChance = intensity.baseInjuryChance,
-          energyBand = energyBand,
-          hasIronJoints = hasIronJoints,
-        )
-      if (random.nextDouble() < injuryChance) {
-        val rolledInjury = rollInjury(hasQuickHealer = hasQuickHealer, random = random)
-        newInjuries.add(rolledInjury)
-        activeInjuries.add(
-          ActiveInjuryState(
-            injury = rolledInjury,
-            remainingDays = rolledInjury.daysRemaining.toDouble(),
+        val injChance = EffortPlannerEngine.drillInjuryChance(points, preEnergy, hasIronJoints)
+        if (random.nextDouble() < injChance) {
+          val rolledInjury = rollInjury(hasQuickHealer = hasQuickHealer, random = random)
+          newInjuries.add(rolledInjury)
+          activeInjuries.add(
+            ActiveInjuryState(
+              injury = rolledInjury,
+              remainingDays = rolledInjury.daysRemaining.toDouble(),
+            )
           )
-        )
-        hadAnyInjuredDaysThisMonth = true
-
-        if (rolledInjury.severity == InjurySeverity.MAJOR) {
-          val eligibleForLoss =
-            PHYSICAL_ATTRIBUTES.filter { key ->
-              (workingValues[key]?.value ?: AttributeBounds.MIN_VALUE) > AttributeBounds.MIN_VALUE
+          hadAnyInjuredDaysThisMonth = true
+          if (rolledInjury.severity == InjurySeverity.MAJOR) {
+            val eligible = PHYSICAL_ATTRIBUTES.filter { (workingAttrs.valueOf(it)?.value ?: 1) > 1 }
+            if (eligible.isNotEmpty()) {
+              val chosen = eligible[random.nextInt(eligible.size)]
+              majorLossAttribute = chosen
+              val c = workingAttrs.valueOf(chosen)!!
+              workingAttrs = workingAttrs.withAttribute(chosen, AttributeValue(c.value - 1, c.progress))
             }
-          if (eligibleForLoss.isNotEmpty()) {
-            val chosenKey = eligibleForLoss[random.nextInt(eligibleForLoss.size)]
-            val current = workingValues.getValue(chosenKey)
-            majorLossAttribute = chosenKey
-            workingValues[chosenKey] = AttributeValue(current.value - 1, current.progress)
           }
         }
+        energy = (energy - points * com.example.domain.model.EFFORT_DRILL_ENERGY_COST)
+          .coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
       }
 
-      // Deduct energy cost after executing slot and clamp 0..100.
-      energy = (energy - intensity.energyCost).coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
+      val firstHalfRest = (plan.restPoints + 1) / 2
+      val secondHalfRest = plan.restPoints - firstHalfRest
+      executeDrillEffort(0, plan.drill1Points, plan.drill1Group)
+      energy = (energy + firstHalfRest * (com.example.domain.model.EFFORT_REST_ENERGY_RESTORE + restBonusPerPoint))
+        .coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
+      executeDrillEffort(1, plan.drill2Points, plan.drill2Group)
+      energy = (energy + secondHalfRest * (com.example.domain.model.EFFORT_REST_ENERGY_RESTORE + restBonusPerPoint))
+        .coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
     }
 
-    // Update neglect streaks and apply decay.
-    // A month with ANY injured days pauses the neglect counter and causes NO decay.
+    if (plan.friendsAndFamilyPoints > 0) {
+      happiness = (happiness + plan.friendsAndFamilyPoints * com.example.domain.model.EFFORT_FRIENDS_HAPPINESS_PER_POINT)
+        .coerceIn(PlayerBounds.MIN_METER, PlayerBounds.MAX_METER)
+    }
+
+    // Apply striker drills (no gain on 0 effort; skipped if already injured before drilling).
+    val drillResult =
+      StrikerDrillEngine.applyMonthlyDrills(
+        position = player.position,
+        attributes = workingAttrs,
+        progress = save.drillProgress,
+        drill1Points = if (activeInjuries.isNotEmpty() && plan.drill1Points == 0) 0 else plan.drill1Points,
+        drill2Points = if (activeInjuries.isNotEmpty() && plan.drill2Points == 0) 0 else plan.drill2Points,
+      )
+    workingAttrs = drillResult.updatedAttributes
+
+    // Update neglect streaks and apply decay (paused with NO decay on any injured month).
     val updatedNeglect = mutableMapOf<AttributeGroup, Int>()
     val eligibleGroups = eligibleGroupsFor(player.position.isGoalkeeper)
     for (group in eligibleGroups) {
@@ -210,16 +209,14 @@ class MonthSimulator(
         updatedNeglect[group] = nextStreak
         if (nextStreak >= NEGLECT_THRESHOLD_MONTHS) {
           val decay = neglectDecayFor(group)
-          val groupKeys = AttributeKey.entries.filter { it.group == group }
-          for (key in groupKeys) {
-            val current = workingValues[key] ?: continue
-            workingValues[key] = applyNegativeProgress(current, decay)
+          for (key in AttributeKey.entries.filter { it.group == group }) {
+            val current = workingAttrs.valueOf(key) ?: continue
+            workingAttrs = workingAttrs.withAttribute(key, applyNegativeProgress(current, decay))
           }
         }
       }
     }
 
-    // Convert surviving active injuries back to integer days remaining (rounded up) for save.
     val updatedInjuries =
       activeInjuries
         .filter { it.remainingDays > EPSILON }
@@ -230,22 +227,18 @@ class MonthSimulator(
           )
         }
 
-    // Build updated attributes & whole-point diff list.
-    val updatedAttributes = buildAttributes(workingValues, isGoalkeeper = player.position.isGoalkeeper)
     val changes = mutableListOf<AttributeChange>()
     for (key in eligibleKeysFor(player.position.isGoalkeeper)) {
       val oldVal = startAttributes.valueOf(key)!!.value
-      val newVal = updatedAttributes.valueOf(key)!!.value
+      val newVal = workingAttrs.valueOf(key)!!.value
       if (oldVal != newVal) {
         changes.add(AttributeChange(attribute = key, oldValue = oldVal, newValue = newVal))
       }
     }
 
-    // Advance calendar date by 1 month; age rises by 1 every January.
     val dateAdvance = GameCalendar.advanceOneMonth(startDate)
     val nextAge = if (dateAdvance.enteredJanuary) player.age + 1 else player.age
 
-    // Pick one short coach or self comment by priority: injury, tired, progress, no progress.
     val speaker = if (placeTier == AcademyTier.NONE) CommentSpeaker.SELF else CommentSpeaker.COACH
     val context =
       chooseCommentContext(
@@ -259,8 +252,9 @@ class MonthSimulator(
       player.copy(
         age = nextAge,
         gameDate = dateAdvance.nextIsoDate,
-        attributes = updatedAttributes,
+        attributes = workingAttrs,
         energy = energy,
+        happiness = happiness,
         injuries = updatedInjuries,
       )
 
@@ -278,6 +272,8 @@ class MonthSimulator(
         majorInjuryLossAttribute = majorLossAttribute,
         comment = commentText,
         isSelfComment = speaker == CommentSpeaker.SELF,
+        happinessAfter = happiness,
+        drillSummaries = drillResult.summaries,
       )
 
     val (nextShopState, bootNotices) = ShopEngine.advanceMonthBootsWear(save.shopState)
@@ -295,6 +291,7 @@ class MonthSimulator(
         lastMonthReport = reportWithBoots,
         showingMonthReport = true,
         shopState = nextShopState,
+        drillProgress = drillResult.clearedProgress,
       )
 
     return SimulationOutput(updatedSave = updatedSave, report = reportWithBoots)

@@ -322,8 +322,9 @@ class ShopTest {
     val sim = MonthSimulator(assets.skills, assets.injuries, assets.comments)
     val speedPlan =
       MonthlyPlan(
-        slots = List(16) { PlanSlot(SlotActivityType.TRAIN, AttributeGroup.SPEED) },
-        groupIntensities = MonthlyPlan.defaultGroupIntensities() + (AttributeGroup.SPEED to TrainingIntensity.NORMAL),
+        drill1Points = 6,
+        drill1Group = AttributeGroup.SPEED,
+        restPoints = 9,
       )
     val baseClubless = baseSave.copy(player = baseSave.player.copy(gameDate = "2027-06-01", academyTier = AcademyTier.NONE), clubId = null, trainingPlan = speedPlan)
     val boostedClubless = withBoth.copy(player = withBoth.player.copy(gameDate = "2027-06-01", academyTier = AcademyTier.NONE), clubId = null, trainingPlan = speedPlan)
@@ -373,43 +374,47 @@ class ShopTest {
     val (withKit, _) = ShopEngine.purchase(kitSave, ShopItemId.EQUIPMENT_RECOVERY_KIT, s7, "2027-06-01T00:00:00Z").getOrThrow()
     assertEquals(3, ShopEngine.restDayEnergyBonus(withKit))
 
-    // Monthly rest: 10 TRAIN (NORMAL, -5 each = -50) + 6 REST (+6 base vs +9 with kit) starting from 0 (+50 start recovery).
+    // Monthly rest: 6+4 drills + 5 rest points starting from 0 (+50 start recovery).
     val sim = MonthSimulator(assets.skills, assets.injuries, assets.comments)
     val trainPlusRest =
       MonthlyPlan(
-        slots = List(10) { PlanSlot.train(AttributeGroup.PASSING_AND_SET_PIECES) } + List(6) { PlanSlot.REST },
+        drill1Points = 6,
+        drill2Points = 4,
+        drill1Group = AttributeGroup.PASSING_AND_SET_PIECES,
+        drill2Group = AttributeGroup.BALL_CONTROL,
+        restPoints = 5,
       )
     val resNoKit = sim.simulateMonth(kitSave.copy(trainingPlan = trainPlusRest), "2027-06-01T00:00:00Z", Random(11))
     val resWithKit = sim.simulateMonth(withKit.copy(trainingPlan = trainPlusRest), "2027-06-01T00:00:00Z", Random(11))
-    // 6 REST slots * 3 = +18 energy delta (below 100 cap).
-    assertEquals(resNoKit.updatedSave.player.energy + 18, resWithKit.updatedSave.player.energy)
+    // 5 rest points * 3 = +15 energy delta (below 100 cap).
+    assertEquals(resNoKit.updatedSave.player.energy + 15, resWithKit.updatedSave.player.energy)
 
-    // Academy weekly rest preview includes +3 energy on FRI team rest day (+15 base + 3 kit = +18).
+    // Academy weekly rest preview includes +3 energy on FRI team rest day (+20 base + 3 kit = +23).
     val matchEngine = MatchEngine(assets.moments, assets.tournaments.commentary, assets.skills, assets.injuries, randomMoments = false)
     val coord = Stage6MonthCoordinator(assets.skills, assets.injuries, assets.comments, assets.jobs, assets.tournaments, matchEngine, s7)
     val academySave = withKit.copy(player = withKit.player.copy(gameDate = "2027-08-01", academyTier = AcademyTier.MID), clubId = "rsa_table_bay_fc")
     val preview = AcademyWeeklyEngine.buildWeekPreview(academySave, coord)
     val friday = preview.first { it.dayIndex == 4 }
-    assertTrue("Expected +18 energy in Friday subtitle, got ${friday.subtitle}", friday.subtitle.contains("+18"))
+    assertTrue("Expected +23 energy in Friday subtitle, got ${friday.subtitle}", friday.subtitle.contains("+23"))
 
-    // Pro off-season / weekly rest slots gain +3 extra energy with Recovery kit.
+    // Pro off-season / weekly rest points gain +3 extra energy per rest point with Recovery kit.
     val proEngine = ProCareerEngine(assets.skills, assets.injuries, assets.comments, matchEngine, s7)
     val proNoKit =
       makeSave(
         player = makePlayer(age = 18, gameDate = "2027-08-01", energy = 10, money = 1000L),
+        trainingPlan = MonthlyPlan(restPoints = 12), // 3 rest points in week 1 -> +9 energy with kit
         proCareer =
           ProCareerState(
             activeClubId = null, // Free agent -> no match pending, completes week in 1 turn
             contractEndYear = 2030,
             currentWeek = 1,
             role = ProRole.ROTATION,
-            weeklySlots = List(4) { PlanSlot.REST },
           ),
       )
     val proWithKit = proNoKit.copy(shopState = ShopState(hasRecoveryKit = true))
     val proResNoKit = proEngine.startOrResumeProTurn(proNoKit, "2027-08-01T00:00:00Z", seed = 3L)
     val proResWithKit = proEngine.startOrResumeProTurn(proWithKit, "2027-08-01T00:00:00Z", seed = 3L)
-    assertEquals(proResNoKit.player.energy + 12, proResWithKit.player.energy)
+    assertEquals(proResNoKit.player.energy + 9, proResWithKit.player.energy)
   }
 
   @Test

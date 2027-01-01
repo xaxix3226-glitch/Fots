@@ -1,6 +1,7 @@
 package com.example.domain.logic
 
 import com.example.domain.model.ActiveMatchState
+import com.example.domain.model.AgeGroup
 import com.example.domain.model.AttributeKey
 import com.example.domain.model.ChoiceRisk
 import com.example.domain.model.EnergyBand
@@ -19,9 +20,11 @@ import com.example.domain.model.MomentRatingEntry
 import com.example.domain.model.MomentSize
 import com.example.domain.model.OpponentStrengthLabel
 import com.example.domain.model.Player
+import com.example.domain.model.RivalPlayer
 import com.example.domain.model.ScheduledBgGoal
 import com.example.domain.model.ScheduledMatchMoment
 import com.example.domain.model.SpecialSkill
+import com.example.domain.model.SubEvent
 import com.example.domain.model.TournamentCommentary
 import com.example.domain.model.TournamentDayMode
 import com.example.domain.model.TrainingIntensity
@@ -59,7 +62,11 @@ class MatchEngine(
     isFinal: Boolean,
     dayMode: TournamentDayMode?,
     seed: Long,
-    cameoMaxMoments: Int? = null,
+    isStarter: Boolean = true,
+    ageGroup: AgeGroup? = null,
+    coachTrust: Int = 50,
+    bigMatchNext: Boolean = false,
+    baseEnergyCost: Int = 0,
     scenarioSuccessModifier: Int = 0,
     competitionName: String = title,
     teamName: String? = null,
@@ -67,6 +74,9 @@ class MatchEngine(
     teamStrengthOverride: Int? = null,
     opponentStrengthOverride: Int? = null,
     bootsSuccessModifier: Int = 0,
+    squad: List<RivalPlayer> = emptyList(),
+    opponentSquad: List<RivalPlayer> = emptyList(),
+    tightlyMarked: Boolean = false,
   ): ActiveMatchState {
     val rng = Random(seed)
     val metaRng = Random(seed xor 0x4E414D45L)
@@ -84,10 +94,15 @@ class MatchEngine(
         ?: REGIONAL_OPPONENTS[metaRng.nextInt(REGIONAL_OPPONENTS.size)]
     val resolvedCompetition = competitionName.ifBlank { title }
 
+    val resolvedAgeGroup = ageGroup ?: AgeGroup.forAge(player.age)
+    val rollingSubsAllowed =
+      resolvedAgeGroup == AgeGroup.U13 || resolvedAgeGroup == AgeGroup.U15 || resolvedAgeGroup == AgeGroup.U16
+    val maxTeamSubs = if (rollingSubsAllowed) 99 else MAX_SENIOR_SUBS
+
+    // Rule 7: Never cap cameo moments to 1-2. Draw random moments across the full match;
+    // moments only fire while onPitch == true, so cameos naturally get random moments scaled by minutes played.
     val drawnCount =
-      if (cameoMaxMoments != null) {
-        cameoMaxMoments.coerceAtLeast(1)
-      } else if (randomMoments && !group.isDefensive) {
+      if (randomMoments && !group.isDefensive) {
         val moments = attackingMoments(teamStrength, oppStrength, MatchSituation.KICK_OFF)
         if (energyBand == EnergyBand.RED) (moments * 0.6).roundToInt().coerceAtLeast(1) else moments
       } else {
@@ -109,7 +124,7 @@ class MatchEngine(
 
     // Background goals: average 1.2 +/- 0.15 per strength point difference, min 0.2.
     val diff = teamStrength - oppStrength
-    val ownGoalShare = if (randomMoments && !group.isDefensive) 0.4 else 1.0
+    val ownGoalShare = 1.0
     val totalBgFor = drawPoisson(max(0.2, 1.2 + 0.15 * diff) * ownGoalShare, rng)
     val totalBgAgainst = drawPoisson(max(0.2, 1.2 - 0.15 * diff), rng)
     val bgForHalf = if (totalBgFor > 0) rng.nextInt(0, totalBgFor + 1) else 0
@@ -117,12 +132,49 @@ class MatchEngine(
     val bgForFull = totalBgFor - bgForHalf
     val bgAgainstFull = totalBgAgainst - bgAgainstHalf
 
+    val effectiveSquad =
+      if (squad.isNotEmpty()) {
+        squad
+      } else {
+        LeagueAndRivalsEngine.generateRivalSquad(
+          teamId = "team",
+          teamLevel = teamStrength,
+          age = player.age,
+          seed = seed xor 0x51A0D1L,
+          excludeUserPosition = player.position,
+          userPlayer = player,
+        )
+      }
+    val effectiveOppSquad =
+      effectiveOpponents(opponentSquad, oppStrength, player.age, seed)
+    val teammates = effectiveTeammates(effectiveSquad, player, teamStrength, seed)
+
+    fun scheduleTeamBgGoal(minute: Int): ScheduledBgGoal {
+      val (scorer, assister) = pickGoalAndAssist(teammates, metaRng)
+      return ScheduledBgGoal(
+        minute = minute,
+        isFor = true,
+        scorerName = scorer?.name,
+        assisterName = assister?.name,
+      )
+    }
+
+    fun scheduleOppBgGoal(minute: Int): ScheduledBgGoal {
+      val (scorer, assister) = pickGoalAndAssist(effectiveOppSquad, metaRng)
+      return ScheduledBgGoal(
+        minute = minute,
+        isFor = false,
+        scorerName = scorer?.name,
+        assisterName = assister?.name,
+      )
+    }
+
     val scheduledBgGoals =
       buildList {
-        repeat(bgForHalf) { add(ScheduledBgGoal(minute = metaRng.nextInt(4, 45), isFor = true)) }
-        repeat(bgAgainstHalf) { add(ScheduledBgGoal(minute = metaRng.nextInt(4, 45), isFor = false)) }
-        repeat(bgForFull) { add(ScheduledBgGoal(minute = metaRng.nextInt(46, 89), isFor = true)) }
-        repeat(bgAgainstFull) { add(ScheduledBgGoal(minute = metaRng.nextInt(46, 89), isFor = false)) }
+        repeat(bgForHalf) { add(scheduleTeamBgGoal(metaRng.nextInt(4, 45))) }
+        repeat(bgAgainstHalf) { add(scheduleOppBgGoal(metaRng.nextInt(4, 45))) }
+        repeat(bgForFull) { add(scheduleTeamBgGoal(metaRng.nextInt(46, 89))) }
+        repeat(bgAgainstFull) { add(scheduleOppBgGoal(metaRng.nextInt(46, 89))) }
       }.sortedBy { it.minute }
 
     val firstFeedInterval = metaRng.nextInt(6, 11)
@@ -148,7 +200,9 @@ class MatchEngine(
       bgGoalsForAtFull = bgForFull,
       bgGoalsAgainstAtFull = bgAgainstFull,
       rating = 6.0,
-      commentaryLog = listOf(MatchLogEntry(1, commentary.kickoff)),
+      commentaryLog =
+        if (isStarter) listOf(MatchLogEntry(1, commentary.kickoff))
+        else listOf(MatchLogEntry(1, commentary.kickoff), MatchLogEntry(1, "You start on the bench today.")),
       attributeGains = emptyMap(),
       finished = false,
       bigMomentSuccesses = 0,
@@ -159,7 +213,7 @@ class MatchEngine(
       competitionName = resolvedCompetition,
       teamName = resolvedTeamName,
       opponentName = resolvedOpponentName,
-      isStarterRole = cameoMaxMoments == null,
+      isStarterRole = isStarter,
       formAtStart = form,
       energyAtStart = player.energy,
       lastFeedMinute = 0,
@@ -173,6 +227,22 @@ class MatchEngine(
       savesMade = 0,
       momentRatingDeltas = emptyList(),
       scheduledBgGoals = scheduledBgGoals,
+      squad = effectiveSquad,
+      opponentSquad = effectiveOppSquad,
+      tightlyMarked = tightlyMarked,
+      ageGroupAtStart = resolvedAgeGroup,
+      rollingSubsAllowed = rollingSubsAllowed,
+      maxTeamSubs = maxTeamSubs,
+      teamSubsUsed = 0,
+      coachTrustAtStart = coachTrust.coerceIn(0, 100),
+      bigMatchNext = bigMatchNext,
+      baseEnergyCost = baseEnergyCost.coerceAtLeast(0),
+      onPitch = isStarter,
+      minutesPlayed = 0,
+      hasBeenSubbedOff = false,
+      lastSubCheckMinute = 0,
+      subEvents = emptyList(),
+      energyRefund = 0,
     )
   }
 
@@ -190,16 +260,16 @@ class MatchEngine(
    * Returns the current moment only when the live clock has reached its minute during LIVE phase.
    */
   fun activeMomentAtCurrentMinute(state: ActiveMatchState): MatchMoment? {
-    if (state.finished || state.phase != MatchPhase.LIVE) return null
+    if (state.finished || state.phase != MatchPhase.LIVE || !state.onPitch) return null
     val scheduled = state.schedule.getOrNull(state.currentIndex) ?: return null
     if (scheduled.minute > state.displayMinute) return null
     return getMomentById(scheduled.momentId)
   }
 
   /**
-   * Advances the live clock by 1 match minute, applying background goals, live commentary lines
-   * every 6-10 minutes (without repeats), pausing at scheduled moments, pausing at half time (45'),
-   * and finalizing at full time (90').
+   * Advances the live clock by 1 match minute, applying background goals, substitutions,
+   * live commentary lines every 6-10 minutes (without repeats), pausing at scheduled moments
+   * only while on the pitch, pausing at half time (45'), and finalizing at full time (90').
    */
   fun tickLiveMinute(
     player: Player,
@@ -207,7 +277,7 @@ class MatchEngine(
   ): ActiveMatchState {
     if (state.finished || state.phase != MatchPhase.LIVE) return state
     val nextScheduled = state.schedule.getOrNull(state.currentIndex)
-    if (nextScheduled != null && nextScheduled.minute <= state.displayMinute) {
+    if (state.onPitch && nextScheduled != null && nextScheduled.minute <= state.displayMinute) {
       // Waiting on player choice for the active moment.
       return state
     }
@@ -216,6 +286,10 @@ class MatchEngine(
     val logs = state.commentaryLog.toMutableList()
     var teamGoals = state.teamGoals
     var oppGoals = state.oppGoals
+    val teamScorers = state.teamScorers.toMutableList()
+    val teamAssisters = state.teamAssisters.toMutableList()
+    val oppScorers = state.oppScorers.toMutableList()
+    val oppAssisters = state.oppAssisters.toMutableList()
     val updatedBg = state.scheduledBgGoals.toMutableList()
 
     // Apply scheduled background goals up to nextMinute (do not leak 2nd-half goals before HT).
@@ -225,17 +299,91 @@ class MatchEngine(
       if (!bg.applied && bg.minute <= bgCutoff) {
         if (bg.isFor) {
           teamGoals += 1
-          logs.add(MatchLogEntry(bg.minute, commentary.goalFor))
+          logs.add(MatchLogEntry(bg.minute, formatTeamGoalLog(bg.scorerName, bg.assisterName)))
+          if (bg.scorerName != null) teamScorers.add(bg.scorerName)
+          if (bg.assisterName != null) teamAssisters.add(bg.assisterName)
         } else {
           oppGoals += 1
-          logs.add(MatchLogEntry(bg.minute, commentary.goalAgainst))
+          logs.add(MatchLogEntry(bg.minute, formatOppGoalLog(state.opponentName, bg.scorerName, bg.assisterName)))
+          if (bg.scorerName != null) oppScorers.add(bg.scorerName)
+          if (bg.assisterName != null) oppAssisters.add(bg.assisterName)
         }
         updatedBg[i] = bg.copy(applied = true)
       }
     }
 
+    // Track minutes played and run substitution / injury checks.
+    var onPitch = state.onPitch
+    var hasBeenSubbedOff = state.hasBeenSubbedOff
+    var teamSubsUsed = state.teamSubsUsed
+    var injuredDuringMatch = state.injuredDuringMatch
+    var majorLossDuringMatch = state.majorLossDuringMatch
+    var lastSubCheckMinute = state.lastSubCheckMinute
+    val subEvents = state.subEvents.toMutableList()
+    val nextMinutesPlayed = if (onPitch) (state.minutesPlayed + 1).coerceAtMost(90) else state.minutesPlayed
+
+    // Immediate injury sub-off check (Rule 1).
+    val preInjury = preRolledInjury(state, player)
+    if (onPitch && injuredDuringMatch == null && preInjury != null && nextMinute >= preInjury.minute) {
+      injuredDuringMatch = preInjury.injury
+      majorLossDuringMatch = preInjury.majorLossAttr
+      val reason = "injured (${preInjury.injury.name})"
+      logs.add(MatchLogEntry(nextMinute, "Subbed off — $reason.", tone = -1))
+      subEvents.add(SubEvent(nextMinute, cameOn = false, reason = reason))
+      onPitch = false
+      hasBeenSubbedOff = true
+      teamSubsUsed += 1
+      lastSubCheckMinute = nextMinute
+    } else if (nextMinute in 20..85 && nextMinute != 45 && nextMinute - lastSubCheckMinute >= SUB_CHECK_INTERVAL) {
+      lastSubCheckMinute = nextMinute
+      val subRng = Random(state.seed xor (nextMinute.toLong() * 0x51B5EEDL) xor 0x50B01L)
+      if (onPitch) {
+        val reason =
+          evaluateSubOffReason(
+            state = state.copy(teamGoals = teamGoals, oppGoals = oppGoals, minutesPlayed = nextMinutesPlayed, teamSubsUsed = teamSubsUsed),
+            minute = nextMinute,
+            lastMomentCostlyMistake = false,
+            rng = subRng,
+          )
+        if (reason != null) {
+          logs.add(MatchLogEntry(nextMinute, "Subbed off — $reason."))
+          subEvents.add(SubEvent(nextMinute, cameOn = false, reason = reason))
+          onPitch = false
+          hasBeenSubbedOff = true
+          teamSubsUsed += 1
+        }
+      } else if (injuredDuringMatch == null) {
+        val reason =
+          evaluateSubOnReason(
+            state = state.copy(
+              teamGoals = teamGoals,
+              oppGoals = oppGoals,
+              teamSubsUsed = teamSubsUsed,
+              hasBeenSubbedOff = hasBeenSubbedOff,
+              subEvents = subEvents,
+            ),
+            minute = nextMinute,
+            rng = subRng,
+          )
+        if (reason != null) {
+          logs.add(MatchLogEntry(nextMinute, "Subbed on — $reason.", tone = 1))
+          subEvents.add(SubEvent(nextMinute, cameOn = true, reason = reason))
+          onPitch = true
+          teamSubsUsed += 1
+        }
+      }
+    }
+
+    // Rule 6: Skip scheduled moments that occur while the player is off the pitch.
+    var nextIndex = state.currentIndex
+    if (!onPitch) {
+      while (nextIndex < state.schedule.size && state.schedule[nextIndex].minute <= nextMinute) {
+        nextIndex += 1
+      }
+    }
+
     // Half time pause at 45' once all first-half moments (< 45) are resolved.
-    if (!state.halfTimeAnnounced && nextMinute >= 45 && (nextScheduled == null || nextScheduled.minute > 45)) {
+    if (!state.halfTimeAnnounced && nextMinute >= 45 && (!onPitch || nextScheduled == null || nextScheduled.minute > 45)) {
       if (updatedBg.isEmpty()) {
         // Legacy migrated v10 match fallback
         val pair = applyBackgroundGoals(teamGoals, oppGoals, state.bgGoalsForAtHalf, state.bgGoalsAgainstAtHalf, 45, logs)
@@ -245,36 +393,76 @@ class MatchEngine(
       logs.add(MatchLogEntry(45, commentary.halfTime))
       return state.copy(
         displayMinute = 45,
+        currentIndex = nextIndex,
         halfTimeAnnounced = true,
         phase = MatchPhase.HALF_TIME,
         teamGoals = teamGoals,
         oppGoals = oppGoals,
         commentaryLog = logs,
         scheduledBgGoals = updatedBg,
+        teamScorers = teamScorers,
+        teamAssisters = teamAssisters,
+        oppScorers = oppScorers,
+        oppAssisters = oppAssisters,
+        onPitch = onPitch,
+        minutesPlayed = nextMinutesPlayed,
+        hasBeenSubbedOff = hasBeenSubbedOff,
+        teamSubsUsed = teamSubsUsed,
+        lastSubCheckMinute = lastSubCheckMinute,
+        subEvents = subEvents,
+        injuredDuringMatch = injuredDuringMatch,
+        majorLossDuringMatch = majorLossDuringMatch,
       )
     }
 
-    // Full time at 90' once all moments are resolved.
-    if (nextMinute >= 90 && state.currentIndex >= state.schedule.size) {
+    // Full time at 90' once all moments are resolved (or if off the pitch at 90').
+    if (nextMinute >= 90 && (!onPitch || nextIndex >= state.schedule.size)) {
       val preFull =
         state.copy(
           displayMinute = 90,
+          currentIndex = nextIndex,
           teamGoals = teamGoals,
           oppGoals = oppGoals,
           commentaryLog = logs,
           scheduledBgGoals = updatedBg,
+          teamScorers = teamScorers,
+          teamAssisters = teamAssisters,
+          oppScorers = oppScorers,
+          oppAssisters = oppAssisters,
+          onPitch = onPitch,
+          minutesPlayed = nextMinutesPlayed,
+          hasBeenSubbedOff = hasBeenSubbedOff,
+          teamSubsUsed = teamSubsUsed,
+          lastSubCheckMinute = lastSubCheckMinute,
+          subEvents = subEvents,
+          injuredDuringMatch = injuredDuringMatch,
+          majorLossDuringMatch = majorLossDuringMatch,
         )
       return finalizeMatch(preFull, player)
     }
 
-    // If a moment sits at nextMinute, pause immediately on it without adding filler text on top of it.
-    if (nextScheduled != null && nextScheduled.minute <= nextMinute) {
+    // If a moment sits at nextMinute while on the pitch, pause immediately on it.
+    val activeSched = state.schedule.getOrNull(nextIndex)
+    if (onPitch && activeSched != null && activeSched.minute <= nextMinute) {
       return state.copy(
         displayMinute = nextMinute,
+        currentIndex = nextIndex,
         teamGoals = teamGoals,
         oppGoals = oppGoals,
         commentaryLog = logs,
         scheduledBgGoals = updatedBg,
+        teamScorers = teamScorers,
+        teamAssisters = teamAssisters,
+        oppScorers = oppScorers,
+        oppAssisters = oppAssisters,
+        onPitch = onPitch,
+        minutesPlayed = nextMinutesPlayed,
+        hasBeenSubbedOff = hasBeenSubbedOff,
+        teamSubsUsed = teamSubsUsed,
+        lastSubCheckMinute = lastSubCheckMinute,
+        subEvents = subEvents,
+        injuredDuringMatch = injuredDuringMatch,
+        majorLossDuringMatch = majorLossDuringMatch,
       )
     }
 
@@ -303,13 +491,26 @@ class MatchEngine(
 
     return state.copy(
       displayMinute = nextMinute,
+      currentIndex = nextIndex,
       teamGoals = teamGoals,
       oppGoals = oppGoals,
       commentaryLog = logs,
       scheduledBgGoals = updatedBg,
+      teamScorers = teamScorers,
+      teamAssisters = teamAssisters,
+      oppScorers = oppScorers,
+      oppAssisters = oppAssisters,
       lastFeedMinute = lastFeedMin,
       nextFeedInterval = nextInterval,
       usedFeedLines = usedLines,
+      onPitch = onPitch,
+      minutesPlayed = nextMinutesPlayed,
+      hasBeenSubbedOff = hasBeenSubbedOff,
+      teamSubsUsed = teamSubsUsed,
+      lastSubCheckMinute = lastSubCheckMinute,
+      subEvents = subEvents,
+      injuredDuringMatch = injuredDuringMatch,
+      majorLossDuringMatch = majorLossDuringMatch,
     )
   }
 
@@ -458,6 +659,32 @@ class MatchEngine(
         0
       }
 
+    val isShot =
+      if (moment != null) {
+        if (moment.momentId !in momentById) MomentGenerator.isShot(moment.momentId, choice.label)
+        else choice.attribute in LEGACY_SHOT_ATTRIBUTES || choice.label in LEGACY_SHOT_LABELS
+      } else {
+        false
+      }
+    val isPass =
+      if (moment != null) {
+        if (moment.momentId !in momentById) MomentGenerator.isPass(moment.momentId, choice.label)
+        else choice.label in ASSIST_BIG_CHOICE_LABELS || choice.attribute in LEGACY_PASS_ATTRIBUTES
+      } else {
+        false
+      }
+    val goalFatiguePenalty = if (isShot) (state.goalsScored * GOAL_FATIGUE_PER_GOAL).coerceAtMost(GOAL_FATIGUE_MAX) else 0
+    val markingMod =
+      if (state.tightlyMarked) {
+        when {
+          isShot -> -TIGHTLY_MARKED_MOD
+          isPass -> TIGHTLY_MARKED_MOD
+          else -> 0
+        }
+      } else {
+        0
+      }
+
     val raw =
       50 +
         2 * (attrValue - state.opponentStrength) +
@@ -467,7 +694,9 @@ class MatchEngine(
         bigGameBonus +
         state.scenarioSuccessModifier +
         state.bootsSuccessModifier +
-        halfTimeMod -
+        halfTimeMod +
+        markingMod -
+        goalFatiguePenalty -
         (if (state.energyBandAtStart == EnergyBand.RED) TIRED_PENALTY else 0)
     return raw.coerceIn(5, 95)
   }
@@ -513,6 +742,10 @@ class MatchEngine(
     val newLogs = workingState.commentaryLog.toMutableList()
     var teamGoals = workingState.teamGoals
     var oppGoals = workingState.oppGoals
+    val teamScorers = workingState.teamScorers.toMutableList()
+    val teamAssisters = workingState.teamAssisters.toMutableList()
+    val oppScorers = workingState.oppScorers.toMutableList()
+    val oppAssisters = workingState.oppAssisters.toMutableList()
     var halfTimeAnnounced = workingState.halfTimeAnnounced
     val updatedBg = workingState.scheduledBgGoals.toMutableList()
 
@@ -528,10 +761,14 @@ class MatchEngine(
           if (!bg.applied && bg.minute <= 45) {
             if (bg.isFor) {
               teamGoals += 1
-              newLogs.add(MatchLogEntry(bg.minute, commentary.goalFor))
+              newLogs.add(MatchLogEntry(bg.minute, formatTeamGoalLog(bg.scorerName, bg.assisterName)))
+              if (bg.scorerName != null) teamScorers.add(bg.scorerName)
+              if (bg.assisterName != null) teamAssisters.add(bg.assisterName)
             } else {
               oppGoals += 1
-              newLogs.add(MatchLogEntry(bg.minute, commentary.goalAgainst))
+              newLogs.add(MatchLogEntry(bg.minute, formatOppGoalLog(workingState.opponentName, bg.scorerName, bg.assisterName)))
+              if (bg.scorerName != null) oppScorers.add(bg.scorerName)
+              if (bg.assisterName != null) oppAssisters.add(bg.assisterName)
             }
             updatedBg[i] = bg.copy(applied = true)
           }
@@ -547,10 +784,14 @@ class MatchEngine(
       if (!bg.applied && bg.minute <= scheduled.minute) {
         if (bg.isFor) {
           teamGoals += 1
-          newLogs.add(MatchLogEntry(bg.minute, commentary.goalFor))
+          newLogs.add(MatchLogEntry(bg.minute, formatTeamGoalLog(bg.scorerName, bg.assisterName)))
+          if (bg.scorerName != null) teamScorers.add(bg.scorerName)
+          if (bg.assisterName != null) teamAssisters.add(bg.assisterName)
         } else {
           oppGoals += 1
-          newLogs.add(MatchLogEntry(bg.minute, commentary.goalAgainst))
+          newLogs.add(MatchLogEntry(bg.minute, formatOppGoalLog(workingState.opponentName, bg.scorerName, bg.assisterName)))
+          if (bg.scorerName != null) oppScorers.add(bg.scorerName)
+          if (bg.assisterName != null) oppAssisters.add(bg.assisterName)
         }
         updatedBg[i] = bg.copy(applied = true)
       }
@@ -633,21 +874,54 @@ class MatchEngine(
 
     // Goal & assist impact for big moments
     if (scheduled.isBig) {
+      val goalMetaRng =
+        Random(workingState.seed xor ((workingState.currentIndex + 1L) * 0x51A0D9E3L) xor 0x60A15L)
       if (succeeded && !workingState.positionGroup.isDefensive && !teammateMissed) {
         teamGoals += 1
-        newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalFor, tone = 1))
+        val teammates = effectiveTeammates(workingState.squad, player, workingState.teamStrength, workingState.seed)
         val isGenerated = moment.id !in momentById
         val isAssist =
           if (isGenerated) MomentGenerator.isAssist(moment.id, choice.label)
           else choice.label in ASSIST_BIG_CHOICE_LABELS
         if (isAssist) {
           assists += 1
+          val finisher =
+            if (teammates.isNotEmpty()) {
+              LeagueAndRivalsEngine.pickWeighted(teammates, LeagueAndRivalsEngine::goalWeight, goalMetaRng)
+            } else {
+              null
+            }
+          val finisherName = finisher?.name
+          if (finisherName != null) teamScorers.add(finisherName)
+          teamAssisters.add(player.name)
+          newLogs.add(MatchLogEntry(scheduled.minute, formatTeamGoalLog(finisherName, player.name), tone = 1))
         } else {
           goalsScored += 1
+          teamScorers.add(player.name)
+          val assister =
+            if (teammates.isNotEmpty() && goalMetaRng.nextDouble() < 0.78) {
+              LeagueAndRivalsEngine.pickWeighted(teammates, LeagueAndRivalsEngine::assistWeight, goalMetaRng)
+            } else {
+              null
+            }
+          val assisterName = assister?.name
+          if (assisterName != null) teamAssisters.add(assisterName)
+          newLogs.add(MatchLogEntry(scheduled.minute, formatTeamGoalLog(player.name, assisterName), tone = 1))
         }
       } else if (!succeeded && workingState.positionGroup.isDefensive) {
         oppGoals += 1
-        newLogs.add(MatchLogEntry(scheduled.minute, commentary.goalAgainst, tone = -1))
+        val opponents =
+          effectiveOpponents(workingState.opponentSquad, workingState.opponentStrength, player.age, workingState.seed)
+        val (oppScorer, oppAssister) = pickGoalAndAssist(opponents, goalMetaRng)
+        if (oppScorer != null) oppScorers.add(oppScorer.name)
+        if (oppAssister != null) oppAssisters.add(oppAssister.name)
+        newLogs.add(
+          MatchLogEntry(
+            scheduled.minute,
+            formatOppGoalLog(workingState.opponentName, oppScorer?.name, oppAssister?.name),
+            tone = -1,
+          )
+        )
       }
     }
 
@@ -725,6 +999,41 @@ class MatchEngine(
     val nextIndex = workingState.currentIndex + 1
     val nextMinute = maxOf(workingState.displayMinute, scheduled.minute)
 
+    var onPitch = workingState.onPitch
+    var hasBeenSubbedOff = workingState.hasBeenSubbedOff
+    var teamSubsUsed = workingState.teamSubsUsed
+    val subEvents = workingState.subEvents.toMutableList()
+    val costlyMistake = (scheduled.isBig && !succeeded) || roundedDelta <= -0.8 || redCard
+    val lastOnMin = subEvents.lastOrNull { it.cameOn }?.minute
+    val justCameOn = lastOnMin != null && (scheduled.minute - lastOnMin) < 5
+    if (onPitch && !redCard && !justCameOn && costlyMistake && scheduled.minute >= 30) {
+      val subRng = Random(workingState.seed xor (scheduled.minute.toLong() * 0xC05717L) xor workingState.currentIndex.toLong())
+      val reason =
+        evaluateSubOffReason(
+          state = workingState.copy(
+            rating = newRating,
+            teamGoals = teamGoals,
+            oppGoals = oppGoals,
+            teamSubsUsed = teamSubsUsed,
+            hasBeenSubbedOff = hasBeenSubbedOff,
+            subEvents = subEvents,
+          ),
+          minute = scheduled.minute,
+          lastMomentCostlyMistake = true,
+          rng = subRng,
+        )
+      if (reason != null) {
+        newLogs.add(MatchLogEntry(scheduled.minute, "Subbed off — $reason."))
+        subEvents.add(SubEvent(scheduled.minute, cameOn = false, reason = reason))
+        onPitch = false
+        hasBeenSubbedOff = true
+        teamSubsUsed += 1
+        if (!workingState.rollingSubsAllowed) {
+          while (updatedSchedule.size > workingState.currentIndex + 1) updatedSchedule.removeAt(updatedSchedule.lastIndex)
+        }
+      }
+    }
+
     val nextState =
       workingState.copy(
         schedule = updatedSchedule,
@@ -748,15 +1057,27 @@ class MatchEngine(
         expectedAssists = xa,
         momentRatingDeltas = workingState.momentRatingDeltas + ratingEntry,
         scheduledBgGoals = updatedBg,
+        teamScorers = teamScorers,
+        teamAssisters = teamAssisters,
+        oppScorers = oppScorers,
+        oppAssisters = oppAssisters,
+        onPitch = onPitch,
+        hasBeenSubbedOff = hasBeenSubbedOff,
+        teamSubsUsed = teamSubsUsed,
+        subEvents = subEvents,
       )
 
-    return if (nextState.displayMinute >= 90 && nextIndex >= updatedSchedule.size) {
+    return if (nextState.displayMinute >= 90 && (!nextState.onPitch || nextIndex >= updatedSchedule.size)) {
       finalizeMatch(nextState, player)
     } else {
       nextState
     }
   }
 
+  /**
+   * Simulates the remainder of the match through minute 90 using the exact same live-clock
+   * substitution, injury, background-goal, and moment gating rules as played matches.
+   */
   fun simRest(
     player: Player,
     state: ActiveMatchState,
@@ -765,19 +1086,14 @@ class MatchEngine(
     var current = if (state.phase == MatchPhase.PRE_MATCH) kickOff(state) else state
     while (!current.finished) {
       if (current.phase == MatchPhase.HALF_TIME) {
-        current = current.copy(phase = MatchPhase.LIVE, displayMinute = maxOf(current.displayMinute, 46))
+        current = current.copy(phase = MatchPhase.LIVE, displayMinute = maxOf(current.displayMinute, 45))
       }
-      val scheduled = current.schedule.getOrNull(current.currentIndex)
-      if (scheduled != null) {
-        val moment = currentMoment(current)
-        if (moment != null) {
-          val bestIdx = bestChoiceIndex(player, current, moment, form)
-          current = resolveCurrentMoment(player, current, bestIdx, form)
-        } else {
-          current = current.copy(currentIndex = current.currentIndex + 1)
-        }
+      val moment = activeMomentAtCurrentMinute(current)
+      if (moment != null) {
+        val bestIdx = bestChoiceIndex(player, current, moment, form)
+        current = resolveCurrentMoment(player, current, bestIdx, form)
       } else {
-        current = finalizeMatch(current, player)
+        current = tickLiveMinute(player, current)
       }
     }
     return current
@@ -790,6 +1106,10 @@ class MatchEngine(
     val logs = state.commentaryLog.toMutableList()
     var teamGoals = state.teamGoals
     var oppGoals = state.oppGoals
+    val teamScorers = state.teamScorers.toMutableList()
+    val teamAssisters = state.teamAssisters.toMutableList()
+    val oppScorers = state.oppScorers.toMutableList()
+    val oppAssisters = state.oppAssisters.toMutableList()
     var halfTimeAnnounced = state.halfTimeAnnounced
     val updatedBg = state.scheduledBgGoals.toMutableList()
 
@@ -799,10 +1119,14 @@ class MatchEngine(
         if (!bg.applied && bg.minute <= 45) {
           if (bg.isFor) {
             teamGoals += 1
-            logs.add(MatchLogEntry(bg.minute, commentary.goalFor))
+            logs.add(MatchLogEntry(bg.minute, formatTeamGoalLog(bg.scorerName, bg.assisterName)))
+            if (bg.scorerName != null) teamScorers.add(bg.scorerName)
+            if (bg.assisterName != null) teamAssisters.add(bg.assisterName)
           } else {
             oppGoals += 1
-            logs.add(MatchLogEntry(bg.minute, commentary.goalAgainst))
+            logs.add(MatchLogEntry(bg.minute, formatOppGoalLog(state.opponentName, bg.scorerName, bg.assisterName)))
+            if (bg.scorerName != null) oppScorers.add(bg.scorerName)
+            if (bg.assisterName != null) oppAssisters.add(bg.assisterName)
           }
           updatedBg[i] = bg.copy(applied = true)
         }
@@ -816,10 +1140,14 @@ class MatchEngine(
         if (!bg.applied) {
           if (bg.isFor) {
             teamGoals += 1
-            logs.add(MatchLogEntry(bg.minute, commentary.goalFor))
+            logs.add(MatchLogEntry(bg.minute, formatTeamGoalLog(bg.scorerName, bg.assisterName)))
+            if (bg.scorerName != null) teamScorers.add(bg.scorerName)
+            if (bg.assisterName != null) teamAssisters.add(bg.assisterName)
           } else {
             oppGoals += 1
-            logs.add(MatchLogEntry(bg.minute, commentary.goalAgainst))
+            logs.add(MatchLogEntry(bg.minute, formatOppGoalLog(state.opponentName, bg.scorerName, bg.assisterName)))
+            if (bg.scorerName != null) oppScorers.add(bg.scorerName)
+            if (bg.assisterName != null) oppAssisters.add(bg.assisterName)
           }
           updatedBg[i] = bg.copy(applied = true)
         }
@@ -852,17 +1180,22 @@ class MatchEngine(
       oppGoals = fullGoals.second
     }
 
+    val finalMinutes = computeMinutesPlayed(state.isStarterRole, state.subEvents, state.minutesPlayed)
+    val minuteFraction = (finalMinutes / 90.0).coerceIn(0.0, 1.0)
+
     var rating = state.rating
-    if (randomMoments) {
-      rating += (teamGoals - oppGoals) * TEAM_GOAL_POINTS
+    if (finalMinutes == 0) {
+      rating = 6.0
+    } else if (randomMoments) {
+      rating += (teamGoals - oppGoals) * TEAM_GOAL_POINTS * minuteFraction
     } else {
       rating +=
         when {
-          teamGoals > oppGoals -> 0.2
-          teamGoals < oppGoals -> -0.2
+          teamGoals > oppGoals -> 0.2 * minuteFraction
+          teamGoals < oppGoals -> -0.2 * minuteFraction
           else -> 0.0
         }
-      if (state.opponentStrength > state.teamStrength) rating += 0.3
+      if (state.opponentStrength > state.teamStrength) rating += 0.3 * minuteFraction
     }
     rating = ((rating.coerceIn(1.0, 10.0)) * 10.0).roundToInt() / 10.0
 
@@ -880,15 +1213,62 @@ class MatchEngine(
 
     logs.add(MatchLogEntry(90, commentary.fullTime))
 
-    // Each match gives +0.015 to decisions, composure, and concentration (x0.8 if happiness < 40).
+    // Each match gives +0.015 to decisions, composure, and concentration scaled by minutes played.
     val happinessMult = if (player.happiness < 40) 0.8 else 1.0
-    val mentalGain = 0.015 * happinessMult
+    val mentalGain = 0.015 * happinessMult * minuteFraction
     val updatedGains = state.attributeGains.toMutableMap()
-    listOf(AttributeKey.DECISIONS, AttributeKey.COMPOSURE, AttributeKey.CONCENTRATION).forEach { key ->
-      updatedGains[key] = (updatedGains[key] ?: 0.0) + mentalGain
+    if (finalMinutes > 0) {
+      listOf(AttributeKey.DECISIONS, AttributeKey.COMPOSURE, AttributeKey.CONCENTRATION).forEach { key ->
+        updatedGains[key] = (updatedGains[key] ?: 0.0) + mentalGain
+      }
     }
 
-    // Roll match injury using exact Stage 5 rules.
+    // Use injury rolled during live play if present; otherwise keep zero injury if never on pitch.
+    val rolledInjury = state.injuredDuringMatch
+    val majorLossAttr = state.majorLossDuringMatch
+
+    // Rule 8: Scale energy cost to minutes played by refunding unused upfront baseEnergyCost.
+    val scaledBaseCost =
+      if (state.baseEnergyCost > 0) {
+        ((state.baseEnergyCost * finalMinutes) / 90.0).roundToInt()
+          .coerceIn(if (finalMinutes > 0) 1 else 0, state.baseEnergyCost)
+      } else {
+        0
+      }
+    val scaledExtraEnergy = ((state.extraEnergyCost * finalMinutes) / 90.0).roundToInt().coerceAtLeast(0)
+    val energyRefund = (state.baseEnergyCost - scaledBaseCost).coerceAtLeast(0)
+
+    return state.copy(
+      phase = MatchPhase.FINISHED,
+      displayMinute = 90,
+      teamGoals = teamGoals,
+      oppGoals = oppGoals,
+      halfTimeAnnounced = halfTimeAnnounced,
+      rating = rating,
+      commentaryLog = logs,
+      attributeGains = updatedGains,
+      finished = true,
+      wonByShootout = shootoutWin,
+      injuredDuringMatch = rolledInjury,
+      majorLossDuringMatch = majorLossAttr,
+      scheduledBgGoals = updatedBg,
+      teamScorers = teamScorers,
+      teamAssisters = teamAssisters,
+      oppScorers = oppScorers,
+      oppAssisters = oppAssisters,
+      minutesPlayed = finalMinutes,
+      extraEnergyCost = scaledExtraEnergy,
+      energyRefund = energyRefund,
+    )
+  }
+
+  private data class PreRolledInjury(
+    val minute: Int,
+    val injury: Injury,
+    val majorLossAttr: AttributeKey?,
+  )
+
+  private fun preRolledInjury(state: ActiveMatchState, player: Player): PreRolledInjury? {
     val injuryRng = Random(state.seed xor 0x3C6EF372FE94F82BUL.toLong())
     val riskIntensity =
       when (state.context) {
@@ -906,37 +1286,191 @@ class MatchEngine(
         energyBand = state.energyBandAtStart,
         hasIronJoints = hasIronJoints,
       )
-    var rolledInjury: Injury? = null
-    var majorLossAttr: AttributeKey? = null
-    if (injuryRng.nextDouble() < chance) {
-      rolledInjury = rollInjury(hasQuickHealer, injuryRng)
-      if (rolledInjury.severity == InjurySeverity.MAJOR) {
+    if (injuryRng.nextDouble() >= chance) return null
+    val injury = rollInjury(hasQuickHealer, injuryRng)
+    val majorLossAttr =
+      if (injury.severity == InjurySeverity.MAJOR) {
         val eligible =
           MonthSimulator.PHYSICAL_ATTRIBUTES.filter { key ->
             (player.attributes.valueOf(key)?.value ?: 1) > 1
           }
-        if (eligible.isNotEmpty()) {
-          majorLossAttr = eligible[injuryRng.nextInt(eligible.size)]
-        }
+        if (eligible.isNotEmpty()) eligible[injuryRng.nextInt(eligible.size)] else null
+      } else {
+        null
       }
+    val minute = injuryRng.nextInt(12, 86).let { if (it == 45) 46 else it }
+    return PreRolledInjury(minute = minute, injury = injury, majorLossAttr = majorLossAttr)
+  }
+
+  /**
+   * Prompt 6 rules 1, 3, and 4: determines whether the player should be subbed off right now.
+   */
+  private fun evaluateSubOffReason(
+    state: ActiveMatchState,
+    minute: Int,
+    lastMomentCostlyMistake: Boolean,
+    rng: Random,
+  ): String? {
+    if (!state.rollingSubsAllowed && state.teamSubsUsed >= state.maxTeamSubs) return null
+    val diff = state.teamGoals - state.oppGoals
+    val estEnergy = (state.energyAtStart - (state.minutesPlayed * 0.25)).roundToInt()
+
+    // Rule 3: Great performance or high coach trust makes being taken off much less likely.
+    val perfProtection =
+      when {
+        state.rating >= 8.2 -> 0.10
+        state.rating >= 7.5 -> 0.20
+        else -> 1.0
+      }
+    val trustProtection =
+      when {
+        state.coachTrustAtStart >= 85 -> 0.30
+        state.coachTrustAtStart >= 75 -> 0.45
+        else -> 1.0
+      }
+    val protection = perfProtection * trustProtection
+
+    // Rule 1 candidate triggers with base probability per check window:
+    val candidates = mutableListOf<Pair<Double, String>>()
+    if (lastMomentCostlyMistake) {
+      candidates.add((0.35 * protection) to "costly mistake")
+    }
+    if (minute >= 60 && estEnergy < 40) {
+      val fatigueBase = if (estEnergy < 25) 0.45 else 0.25
+      candidates.add((fatigueBase * protection) to "low energy")
+    }
+    if (minute >= 45 && state.rating < 5.5) {
+      val poorBase = if (state.rating < 5.0) 0.45 else 0.25
+      candidates.add((poorBase * protection) to "poor performance")
+    }
+    if (minute >= 60 && diff >= 3) {
+      candidates.add((0.28 * perfProtection.coerceAtLeast(0.5)) to "rested with the game won")
+    }
+    if (minute >= 65 && state.bigMatchNext && diff >= 1) {
+      candidates.add((0.30 * perfProtection.coerceAtLeast(0.5)) to "saved for the next big match")
+    }
+    if (minute >= 60 && diff in -2..-1) {
+      candidates.add((0.18 * protection) to "tactical change chasing a goal")
+    }
+    if (minute >= 70 && diff == 1) {
+      candidates.add((0.15 * protection) to "tactical change to protect the lead")
     }
 
-    return state.copy(
-      phase = MatchPhase.FINISHED,
-      displayMinute = 90,
-      teamGoals = teamGoals,
-      oppGoals = oppGoals,
-      halfTimeAnnounced = halfTimeAnnounced,
-      rating = rating,
-      commentaryLog = logs,
-      attributeGains = updatedGains,
-      finished = true,
-      wonByShootout = shootoutWin,
-      injuredDuringMatch = rolledInjury,
-      majorLossDuringMatch = majorLossAttr,
-      scheduledBgGoals = updatedBg,
+    for ((prob, reason) in candidates) {
+      if (rng.nextDouble() < prob.coerceIn(0.0, 0.95)) return reason
+    }
+    return null
+  }
+
+  /**
+   * Prompt 6 rules 2 and 4: determines whether the player should come on from the bench.
+   */
+  private fun evaluateSubOnReason(
+    state: ActiveMatchState,
+    minute: Int,
+    rng: Random,
+  ): String? {
+    if (!state.rollingSubsAllowed && state.hasBeenSubbedOff) return null
+    if (state.teamSubsUsed >= state.maxTeamSubs) return null
+    if (state.hasBeenSubbedOff && state.rollingSubsAllowed) {
+      val lastOut = state.subEvents.lastOrNull { !it.cameOn }?.minute ?: return null
+      if (minute - lastOut < 10) return null
+    }
+    val diff = state.teamGoals - state.oppGoals
+
+    val candidates = mutableListOf<Pair<Double, String>>()
+    if (minute >= 20) {
+      candidates.add(0.04 to "teammate injured")
+    }
+    if (minute >= 45) {
+      candidates.add(0.10 to "teammate playing poorly")
+    }
+    if (minute >= 55 && diff < 0) {
+      candidates.add(0.28 to "team chasing a goal")
+    }
+    if (minute >= 60) {
+      candidates.add(0.22 to "replacing a tired teammate")
+    }
+    if (minute >= 65 && diff >= 3) {
+      candidates.add(0.30 to "game is safe")
+    }
+    if (minute >= 70 && diff == 1) {
+      candidates.add(0.22 to "protecting the lead")
+    }
+    for ((prob, reason) in candidates) {
+      if (rng.nextDouble() < prob) return reason
+    }
+    return null
+  }
+
+  private fun effectiveTeammates(
+    squad: List<RivalPlayer>,
+    player: Player,
+    teamStrength: Int,
+    seed: Long,
+  ): List<RivalPlayer> {
+    val fromSquad =
+      squad.filterNot {
+        it.isUser || (player.name.isNotBlank() && it.name.equals(player.name, ignoreCase = true))
+      }
+    if (fromSquad.isNotEmpty()) return fromSquad
+    return LeagueAndRivalsEngine
+      .generateRivalSquad(
+        teamId = "team",
+        teamLevel = teamStrength,
+        age = player.age,
+        seed = seed xor 0x51A0D1L,
+        excludeUserPosition = player.position,
+        userPlayer = player,
+      ).filterNot {
+        it.isUser || (player.name.isNotBlank() && it.name.equals(player.name, ignoreCase = true))
+      }
+  }
+
+  private fun effectiveOpponents(
+    opponentSquad: List<RivalPlayer>,
+    oppStrength: Int,
+    age: Int,
+    seed: Long,
+  ): List<RivalPlayer> {
+    if (opponentSquad.isNotEmpty()) return opponentSquad
+    return LeagueAndRivalsEngine.generateRivalSquad(
+      teamId = "opp",
+      teamLevel = oppStrength,
+      age = age,
+      seed = seed xor 0x0FF51A0L,
     )
   }
+
+  private fun pickGoalAndAssist(
+    pool: List<RivalPlayer>,
+    rng: Random,
+  ): Pair<RivalPlayer?, RivalPlayer?> {
+    if (pool.isEmpty()) return null to null
+    val scorer = LeagueAndRivalsEngine.pickWeighted(pool, LeagueAndRivalsEngine::goalWeight, rng)
+    val assister =
+      if (pool.size > 1 && rng.nextDouble() < 0.78) {
+        val assistPool = pool.filterNot { it.id == scorer.id }
+        LeagueAndRivalsEngine.pickWeighted(assistPool, LeagueAndRivalsEngine::assistWeight, rng)
+      } else {
+        null
+      }
+    return scorer to assister
+  }
+
+  private fun formatTeamGoalLog(scorerName: String?, assisterName: String?): String =
+    when {
+      scorerName != null && assisterName != null -> "GOAL! $scorerName scores! (Assist: $assisterName)"
+      scorerName != null -> "GOAL! $scorerName scores!"
+      else -> commentary.goalFor
+    }
+
+  private fun formatOppGoalLog(opponentName: String, scorerName: String?, assisterName: String?): String =
+    when {
+      scorerName != null && assisterName != null -> "GOAL ($opponentName)! $scorerName scores! (Assist: $assisterName)"
+      scorerName != null -> "GOAL ($opponentName)! $scorerName scores!"
+      else -> commentary.goalAgainst
+    }
 
   private fun applyBackgroundGoals(
     teamGoals: Int,
@@ -1039,10 +1573,40 @@ class MatchEngine(
     const val EFFECT_BIG_GAME: String = "better_in_finals"
     const val CHAIN_CHANCE: Double = 0.30
     const val MIN_STARTER_MOMENTS: Int = 3
+    const val MAX_SENIOR_SUBS: Int = 5
+    const val SUB_CHECK_INTERVAL: Int = 5
     const val BASE_ATTACKING_MOMENTS: Double = 8.0
     const val TEAM_GOAL_POINTS: Double = 0.1
     const val RED_CARD_POINTS: Double = -1.5
     const val RED_CARD_CHANCE: Double = 0.03
+
+    fun computeMinutesPlayed(
+      isStarterRole: Boolean,
+      subEvents: List<SubEvent>,
+      fallbackMinutes: Int = 0,
+    ): Int {
+      if (subEvents.isEmpty()) {
+        return if (isStarterRole) 90 else 0
+      }
+      var onField = isStarterRole
+      var lastOnMinute = if (isStarterRole) 0 else -1
+      var total = 0
+      for (ev in subEvents.sortedBy { it.minute }) {
+        val min = ev.minute.coerceIn(0, 90)
+        if (ev.cameOn && !onField) {
+          onField = true
+          lastOnMinute = min
+        } else if (!ev.cameOn && onField) {
+          if (lastOnMinute >= 0) total += (min - lastOnMinute).coerceAtLeast(0)
+          onField = false
+          lastOnMinute = -1
+        }
+      }
+      if (onField && lastOnMinute >= 0) {
+        total += (90 - lastOnMinute).coerceAtLeast(0)
+      }
+      return total.coerceIn(0, 90)
+    }
 
     /** M = B × A × D × S. Club strength (1–25) is read as a rating out of 100. */
     fun attackingMoments(teamStrength: Int, opponentStrength: Int, situation: MatchSituation): Int {
@@ -1069,6 +1633,27 @@ class MatchEngine(
     const val TIRED_PENALTY: Int = 10
     const val FORWARD_BIG_CHANCE: Double = 0.35
     const val POTM_RATING_THRESHOLD: Double = 8.0
+    const val GOAL_FATIGUE_PER_GOAL: Int = 8
+    const val GOAL_FATIGUE_MAX: Int = 20
+    const val TIGHTLY_MARKED_MOD: Int = 6
+
+    val LEGACY_SHOT_ATTRIBUTES: Set<AttributeKey> = setOf(
+      AttributeKey.SHOOTING,
+      AttributeKey.HEADING,
+      AttributeKey.PENALTIES,
+      AttributeKey.FREE_KICKS,
+    )
+
+    val LEGACY_SHOT_LABELS: Set<String> = setOf(
+      "Chip him",
+      "Near post",
+    )
+
+    val LEGACY_PASS_ATTRIBUTES: Set<AttributeKey> = setOf(
+      AttributeKey.PASSING,
+      AttributeKey.CROSSING,
+      AttributeKey.VISION,
+    )
 
     val REGIONAL_OPPONENTS: List<String> = listOf(
       "Northside XI",

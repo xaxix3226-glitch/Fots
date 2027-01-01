@@ -147,6 +147,7 @@ data class LeagueSeasonRecord(
   val awardWinners: Map<String, String> = emptyMap(),
   val awardStandings: List<LeagueAwardStanding> = emptyList(),
   val completed: Boolean = false,
+  val ageGroup: AgeGroup? = null,
 )
 
 @JsonClass(generateAdapter = true)

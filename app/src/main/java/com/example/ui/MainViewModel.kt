@@ -10,7 +10,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.domain.model.valueOf
+import com.example.domain.logic.AcademyWeeklyEngine
 import com.example.domain.logic.ClubWheel
+import com.example.domain.logic.EffortPlannerEngine
 import com.example.domain.logic.MatchEngine
 import com.example.domain.logic.MonthSimulator
 import com.example.domain.logic.PlayerGenerator
@@ -19,7 +21,9 @@ import com.example.domain.logic.Stage6MonthCoordinator
 import com.example.domain.logic.Stage7Engine
 import com.example.domain.logic.Stage8Engine
 import com.example.domain.logic.StartingWheel
+import com.example.domain.logic.StrikerDrillEngine
 import com.example.domain.model.AcademyTier
+import com.example.domain.model.StrikerDrillType
 import com.example.domain.model.ActiveMatchState
 import com.example.domain.model.AgeGroup
 import com.example.domain.model.Archetype
@@ -27,25 +31,28 @@ import com.example.domain.model.AttributeGroup
 import com.example.domain.model.CURRENT_SAVE_SCHEMA_VERSION
 import com.example.domain.model.ClubDefinition
 import com.example.domain.model.ClubOffer
+import com.example.domain.model.DRILL_EFFORT_MAX
 import com.example.domain.model.HalfTimeChoice
 import com.example.domain.model.InjuryDefinition
+import com.example.domain.model.JOB_EFFORT_MAX
+import com.example.domain.model.JOB_MIN_AGE
 import com.example.domain.model.JobDefinition
+import com.example.domain.model.MONTHLY_EFFORT_BUDGET
 import com.example.domain.model.MatchMoment
 import com.example.domain.model.MatchPhase
 import com.example.domain.model.MonthCommentTemplate
 import com.example.domain.model.MonthlyPlan
 import com.example.domain.model.NameValidationResult
 import com.example.domain.model.Nation
-import com.example.domain.model.PlanSlot
 import com.example.domain.model.PlayerNameValidator
 import com.example.domain.model.Position
-import com.example.domain.model.ProCareerState
 import com.example.domain.model.SaveGame
 import com.example.domain.model.ScenarioDefinition
 import com.example.domain.model.SpecialSkill
+import com.example.domain.model.STREET_MATCH_EFFORT_COST
+import com.example.domain.model.INFORMAL_CHALLENGE_EFFORT_COST
 import com.example.domain.model.TournamentDayMode
 import com.example.domain.model.TournamentOffer
-import com.example.domain.model.TrainingIntensity
 import com.example.domain.model.TrialOpportunity
 import com.example.domain.repository.ArchetypeRepository
 import com.example.domain.repository.ClubRepository
@@ -92,6 +99,8 @@ enum class AppRoute {
   TROPHIES,
   LEAGUE_TABLE,
   RELATIONSHIPS,
+  FINISHING_DRILL,
+  STRIKER_DRILL,
 }
 
 sealed interface SaveUiStatus {
@@ -168,6 +177,9 @@ data class MainUiState(
   val tournamentError: String? = null,
   val opportunitiesMessage: String? = null,
   val messagesFeedback: String? = null,
+  val activeDrillSlotIndex: Int = 0,
+  val activeDrillType: StrikerDrillType = StrikerDrillType.FINISHING,
+  val activeDrillLevel: Int = 1,
 )
 
 class MainViewModel(
@@ -918,6 +930,7 @@ class MainViewModel(
           clubId = custom.id,
           customClub = custom,
           lastClubAgeGroup = AgeGroup.forAge(save.player.age),
+          playingAgeGroup = AgeGroup.forAge(save.player.age),
           clubWheelOptions = emptyList(),
           clubWheelCompleted = false,
         )
@@ -1028,6 +1041,7 @@ class MainViewModel(
         savedAtIso = currentUtcIsoTimestamp(),
         clubId = winner.clubId,
         lastClubAgeGroup = AgeGroup.forAge(currentSave.player.age),
+        playingAgeGroup = AgeGroup.forAge(currentSave.player.age),
         clubWheelCompleted = false,
       )
 
@@ -1328,14 +1342,30 @@ class MainViewModel(
   fun canRefuseToPlay(save: SaveGame): Boolean =
     proCareerEngine?.canRefuseToPlay(save) == true
 
+  fun activeJobFor(save: SaveGame): JobDefinition? =
+    stage6Coordinator?.getJob(save.activeJobId)
+
   fun plannerPlanFor(save: SaveGame): MonthlyPlan {
-    val pro = save.proCareer ?: return save.trainingPlan
-    val cleanPro = pro.sanitizedForPosition(save.player.position)
-    val repeatedSlots = List(16) { idx -> cleanPro.weeklySlots[idx % 4] }
-    return MonthlyPlan(
-      slots = repeatedSlots,
-      groupIntensities = cleanPro.groupIntensities,
-      specialisedGroup = cleanPro.specialisedGroup,
+    val isPro = save.proCareer != null
+    val hasJob = !isPro && activeJobFor(save) != null
+    return save.trainingPlan.sanitizedForPosition(
+      position = save.player.position,
+      hasActiveJob = hasJob,
+      age = save.player.age,
+      isProMode = isPro,
+    )
+  }
+
+  fun expectedEndEnergyFor(save: SaveGame): Int {
+    val isPro = save.proCareer != null
+    val plan = plannerPlanFor(save)
+    val isAcademyWeekly = !isPro && AcademyWeeklyEngine.isAcademyWeeklyMode(save, stage7Engine)
+    return EffortPlannerEngine.estimateExpectedEndEnergy(
+      save = save,
+      plan = plan,
+      activeJob = if (isPro) null else activeJobFor(save),
+      isProMode = isPro,
+      isAcademyWeeklyMode = isAcademyWeekly,
     )
   }
 
@@ -1358,8 +1388,7 @@ class MainViewModel(
     }
   }
 
-  fun lockedJobSlotsFor(save: SaveGame): Int =
-    stage6Coordinator?.getJob(save.activeJobId)?.slots ?: 0
+  fun lockedJobSlotsFor(save: SaveGame): Int = 0
 
   fun evaluateTournamentOfferEligibility(
     save: SaveGame,
@@ -1398,62 +1427,75 @@ class MainViewModel(
   fun getChoiceStats(save: SaveGame, moment: MatchMoment): List<Int> =
     moment.choices.map { CoreAttribute.of(it.attribute).level(save.player.attributes) }
 
-  fun onPlanSlotChanged(index: Int, slot: PlanSlot) {
-    val currentSave = _uiState.value.activeSave ?: return
-    val pro = currentSave.proCareer
-    if (pro != null) {
-      val currentSlots = pro.weeklySlots.toMutableList()
-      if (index !in currentSlots.indices) return
-      currentSlots[index] = slot
-      val updatedPro = pro.copy(weeklySlots = currentSlots).sanitizedForPosition(currentSave.player.position)
-      persistProPlan(currentSave, updatedPro)
-      return
+  fun onSetDrillPoints(slotIndex: Int, points: Int) {
+    updateEffortPlan { plan ->
+      val currentOther = plan.totalAllocatedPoints - (if (slotIndex == 0) plan.drill1Points else plan.drill2Points)
+      val maxAllowed = (MONTHLY_EFFORT_BUDGET - currentOther).coerceIn(0, DRILL_EFFORT_MAX)
+      val clamped = points.coerceIn(0, maxAllowed)
+      if (slotIndex == 0) plan.copy(drill1Points = clamped) else plan.copy(drill2Points = clamped)
     }
-    val locked = lockedJobSlotsFor(currentSave)
-    if (currentSave.trainingPlan.isSlotLockedByJob(index, locked)) return
-    val currentSlots = currentSave.trainingPlan.slots.toMutableList()
-    if (index !in currentSlots.indices) return
-    currentSlots[index] = slot
-    val updatedPlan =
-      currentSave.trainingPlan
-        .copy(slots = currentSlots)
-        .sanitizedForPosition(currentSave.player.position, locked, currentSave.player.age)
-    persistPlan(currentSave, updatedPlan)
   }
 
-  fun onPlanGroupIntensityChanged(group: AttributeGroup, intensity: TrainingIntensity) {
-    val currentSave = _uiState.value.activeSave ?: return
-    val pro = currentSave.proCareer
-    if (pro != null) {
-      val updatedIntensities = pro.groupIntensities.toMutableMap()
-      updatedIntensities[group] = intensity
-      val updatedPro = pro.copy(groupIntensities = updatedIntensities).sanitizedForPosition(currentSave.player.position)
-      persistProPlan(currentSave, updatedPro)
-      return
+  fun onSetDrillGroup(slotIndex: Int, group: AttributeGroup) {
+    updateEffortPlan { plan ->
+      if (slotIndex == 0) plan.copy(drill1Group = group) else plan.copy(drill2Group = group)
     }
-    val locked = lockedJobSlotsFor(currentSave)
-    val updatedIntensities = currentSave.trainingPlan.groupIntensities.toMutableMap()
-    updatedIntensities[group] = intensity
-    val updatedPlan =
-      currentSave.trainingPlan
-        .copy(groupIntensities = updatedIntensities)
-        .sanitizedForPosition(currentSave.player.position, locked, currentSave.player.age)
-    persistPlan(currentSave, updatedPlan)
   }
 
-  fun onPlanSpecialiseChanged(group: AttributeGroup?) {
-    val currentSave = _uiState.value.activeSave ?: return
-    val pro = currentSave.proCareer
-    if (pro != null) {
-      val updatedPro = pro.copy(specialisedGroup = group).sanitizedForPosition(currentSave.player.position)
-      persistProPlan(currentSave, updatedPro)
-      return
+  fun onSetRestPoints(points: Int) {
+    updateEffortPlan { plan ->
+      val other = plan.totalAllocatedPoints - plan.restPoints
+      val clamped = points.coerceIn(0, (MONTHLY_EFFORT_BUDGET - other).coerceAtLeast(0))
+      plan.copy(restPoints = clamped)
     }
-    val locked = lockedJobSlotsFor(currentSave)
+  }
+
+  fun onSetFriendsAndFamilyPoints(points: Int) {
+    updateEffortPlan { plan ->
+      val other = plan.totalAllocatedPoints - plan.friendsAndFamilyPoints
+      val clamped = points.coerceIn(0, (MONTHLY_EFFORT_BUDGET - other).coerceAtLeast(0))
+      plan.copy(friendsAndFamilyPoints = clamped)
+    }
+  }
+
+  fun onSetJobPoints(points: Int) {
+    updateEffortPlan { plan ->
+      val other = plan.totalAllocatedPoints - plan.jobPoints
+      val maxAllowed = (MONTHLY_EFFORT_BUDGET - other).coerceIn(0, JOB_EFFORT_MAX)
+      plan.copy(jobPoints = points.coerceIn(0, maxAllowed))
+    }
+  }
+
+  fun onSetStreetMatchCount(matches: Int) {
+    updateEffortPlan { plan ->
+      val other = plan.totalAllocatedPoints - plan.streetMatchPoints
+      val maxMatches = ((MONTHLY_EFFORT_BUDGET - other).coerceAtLeast(0)) / STREET_MATCH_EFFORT_COST
+      val clamped = matches.coerceIn(0, maxMatches)
+      plan.copy(streetMatchPoints = clamped * STREET_MATCH_EFFORT_COST)
+    }
+  }
+
+  fun onSetInformalChallengeCount(challenges: Int) {
+    updateEffortPlan { plan ->
+      val other = plan.totalAllocatedPoints - plan.informalChallengePoints
+      val maxChallenges = ((MONTHLY_EFFORT_BUDGET - other).coerceAtLeast(0)) / INFORMAL_CHALLENGE_EFFORT_COST
+      val clamped = challenges.coerceIn(0, maxChallenges)
+      plan.copy(informalChallengePoints = clamped * INFORMAL_CHALLENGE_EFFORT_COST)
+    }
+  }
+
+  private fun updateEffortPlan(transform: (MonthlyPlan) -> MonthlyPlan) {
+    val currentSave = _uiState.value.activeSave ?: return
+    val isPro = currentSave.proCareer != null
+    val hasJob = !isPro && activeJobFor(currentSave) != null
+    val cleanCurrent = plannerPlanFor(currentSave)
     val updatedPlan =
-      currentSave.trainingPlan
-        .copy(specialisedGroup = group)
-        .sanitizedForPosition(currentSave.player.position, locked, currentSave.player.age)
+      transform(cleanCurrent).sanitizedForPosition(
+        position = currentSave.player.position,
+        hasActiveJob = hasJob,
+        age = currentSave.player.age,
+        isProMode = isPro,
+      )
     persistPlan(currentSave, updatedPlan)
   }
 
@@ -1480,17 +1522,144 @@ class MainViewModel(
     }
   }
 
-  private fun persistProPlan(
+  fun onPlayFinishingDrill(slotIndex: Int, level: Int) {
+    val currentSave = _uiState.value.activeSave ?: return
+    if (!StrikerDrillEngine.isEligible(currentSave.player.position)) return
+    val unlocked = currentSave.drillProgress.unlockedLevelFor(StrikerDrillType.FINISHING)
+    val clampedLevel = level.coerceIn(1, unlocked)
+    _uiState.update {
+      it.copy(
+        currentRoute = AppRoute.FINISHING_DRILL,
+        activeDrillSlotIndex = slotIndex,
+        activeDrillLevel = clampedLevel,
+      )
+    }
+  }
+
+  fun onSkipFinishingDrill(slotIndex: Int, level: Int) {
+    val currentSave = _uiState.value.activeSave ?: return
+    if (!StrikerDrillEngine.isEligible(currentSave.player.position)) return
+    val completion =
+      StrikerDrillEngine.recordDrillResult(
+        progress = currentSave.drillProgress,
+        slotIndex = slotIndex,
+        drillType = StrikerDrillType.FINISHING,
+        level = level,
+        hits = null,
+        totalShots = null,
+        skipped = true,
+      )
+    persistDrillProgress(currentSave, completion.updatedProgress, returnToPlanner = true)
+  }
+
+  fun onFinishFinishingDrill(hits: Int, totalShots: Int) {
+    val currentSave = _uiState.value.activeSave ?: return
+    val slotIndex = _uiState.value.activeDrillSlotIndex
+    val level = _uiState.value.activeDrillLevel
+    val completion =
+      StrikerDrillEngine.recordDrillResult(
+        progress = currentSave.drillProgress,
+        slotIndex = slotIndex,
+        drillType = StrikerDrillType.FINISHING,
+        level = level,
+        hits = hits,
+        totalShots = totalShots,
+        skipped = false,
+      )
+    persistDrillProgress(currentSave, completion.updatedProgress, returnToPlanner = true)
+  }
+
+  fun onSkipActiveFinishingDrill() {
+    val slotIndex = _uiState.value.activeDrillSlotIndex
+    val level = _uiState.value.activeDrillLevel
+    onSkipFinishingDrill(slotIndex, level)
+  }
+
+  fun onExitFinishingDrill() {
+    _uiState.update { it.copy(currentRoute = AppRoute.PLANNER) }
+  }
+
+  fun onPlayDrill(slotIndex: Int, type: StrikerDrillType, level: Int) {
+    if (type == StrikerDrillType.FINISHING) {
+      onPlayFinishingDrill(slotIndex, level)
+      return
+    }
+    val currentSave = _uiState.value.activeSave ?: return
+    if (!StrikerDrillEngine.isEligible(currentSave.player.position)) return
+    val unlocked = currentSave.drillProgress.unlockedLevelFor(type)
+    val clampedLevel = level.coerceIn(1, unlocked)
+    _uiState.update {
+      it.copy(
+        currentRoute = AppRoute.STRIKER_DRILL,
+        activeDrillSlotIndex = slotIndex,
+        activeDrillType = type,
+        activeDrillLevel = clampedLevel,
+      )
+    }
+  }
+
+  fun onSkipDrill(slotIndex: Int, type: StrikerDrillType, level: Int) {
+    if (type == StrikerDrillType.FINISHING) {
+      onSkipFinishingDrill(slotIndex, level)
+      return
+    }
+    val currentSave = _uiState.value.activeSave ?: return
+    if (!StrikerDrillEngine.isEligible(currentSave.player.position)) return
+    val completion =
+      StrikerDrillEngine.recordDrillResult(
+        progress = currentSave.drillProgress,
+        slotIndex = slotIndex,
+        drillType = type,
+        level = level,
+        hits = null,
+        totalShots = null,
+        skipped = true,
+      )
+    persistDrillProgress(currentSave, completion.updatedProgress, returnToPlanner = true)
+  }
+
+  fun onFinishActiveDrill(hits: Int, total: Int) {
+    val currentSave = _uiState.value.activeSave ?: return
+    val slotIndex = _uiState.value.activeDrillSlotIndex
+    val type = _uiState.value.activeDrillType
+    val level = _uiState.value.activeDrillLevel
+    val completion =
+      StrikerDrillEngine.recordDrillResult(
+        progress = currentSave.drillProgress,
+        slotIndex = slotIndex,
+        drillType = type,
+        level = level,
+        hits = hits,
+        totalShots = total,
+        skipped = false,
+      )
+    persistDrillProgress(currentSave, completion.updatedProgress, returnToPlanner = true)
+  }
+
+  fun onSkipActiveDrill() {
+    val slotIndex = _uiState.value.activeDrillSlotIndex
+    val type = _uiState.value.activeDrillType
+    val level = _uiState.value.activeDrillLevel
+    onSkipDrill(slotIndex, type, level)
+  }
+
+  private fun persistDrillProgress(
     currentSave: SaveGame,
-    updatedPro: ProCareerState,
+    updatedProgress: com.example.domain.model.DrillProgressState,
+    returnToPlanner: Boolean,
   ) {
     val updatedSave =
       currentSave.copy(
         schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
         savedAtIso = currentUtcIsoTimestamp(),
-        proCareer = updatedPro,
+        drillProgress = updatedProgress,
       )
-    _uiState.update { it.copy(activeSave = updatedSave) }
+    _uiState.update { state ->
+      state.copy(
+        activeSave = updatedSave,
+        currentRoute = if (returnToPlanner) AppRoute.PLANNER else state.currentRoute,
+      )
+    }
     viewModelScope.launch {
       when (val result = saveRepository.writeSave(updatedSave)) {
         is SaveWriteResult.Success ->
@@ -2018,11 +2187,43 @@ class MainViewModel(
 
   fun onAcceptJob(job: JobDefinition) {
     val currentSave = _uiState.value.activeSave ?: return
+    val base = plannerPlanFor(currentSave)
+    val isPro = currentSave.proCareer != null
+    val rawWithJob =
+      if (!isPro && currentSave.player.age >= JOB_MIN_AGE) {
+        val targetJobPts = 3
+        val excess = (base.totalAllocatedPoints - base.jobPoints + targetJobPts - MONTHLY_EFFORT_BUDGET).coerceAtLeast(0)
+        var r = base.restPoints
+        var f = base.friendsAndFamilyPoints
+        var c = base.informalChallengePoints
+        var s = base.streetMatchPoints
+        var d2 = base.drill2Points
+        var d1 = base.drill1Points
+        var rem = excess
+        if (rem > 0) { val take = minOf(r, rem); r -= take; rem -= take }
+        if (rem > 0) { val take = minOf(f, rem); f -= take; rem -= take }
+        if (rem > 0) { val take = minOf(c, rem); c -= take; rem -= take }
+        if (rem > 0) { val take = minOf(s, rem); s -= take; rem -= take }
+        if (rem > 0) { val take = minOf(d2, rem); d2 -= take; rem -= take }
+        if (rem > 0) { val take = minOf(d1, rem); d1 -= take; rem -= take }
+        base.copy(
+          drill1Points = d1,
+          drill2Points = d2,
+          restPoints = r,
+          friendsAndFamilyPoints = f,
+          jobPoints = targetJobPts,
+          streetMatchPoints = s,
+          informalChallengePoints = c,
+        )
+      } else {
+        base
+      }
     val updatedPlan =
-      currentSave.trainingPlan.sanitizedForPosition(
+      rawWithJob.sanitizedForPosition(
         position = currentSave.player.position,
-        lockedJobSlots = job.slots,
+        hasActiveJob = !isPro,
         age = currentSave.player.age,
+        isProMode = isPro,
       )
     val updated =
       currentSave.copy(
@@ -2039,11 +2240,13 @@ class MainViewModel(
 
   fun onQuitJob() {
     val currentSave = _uiState.value.activeSave ?: return
+    val isPro = currentSave.proCareer != null
     val updatedPlan =
       currentSave.trainingPlan.sanitizedForPosition(
         position = currentSave.player.position,
-        lockedJobSlots = 0,
+        hasActiveJob = false,
         age = currentSave.player.age,
+        isProMode = isPro,
       )
     val updated =
       currentSave.copy(

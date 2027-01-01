@@ -1,6 +1,6 @@
 package com.example.domain.model
 
-const val CURRENT_SAVE_SCHEMA_VERSION: Int = 19
+const val CURRENT_SAVE_SCHEMA_VERSION: Int = 20
 
 data class SaveGame(
   val schemaVersion: Int = CURRENT_SAVE_SCHEMA_VERSION,
@@ -80,6 +80,11 @@ data class SaveGame(
   val tournamentHistory: List<TournamentHistoryRecord> = emptyList(),
   val tournamentHistoryTotals: TournamentHistoryTotals = TournamentHistoryTotals(),
   val activeAcademyWeekRun: ActiveAcademyWeekRun? = null,
+  val playingAgeGroup: AgeGroup? = null,
+  val recentAcademyGames: List<AcademyGameEntry> = emptyList(),
+  val promotionInviteGroup: AgeGroup? = null,
+  val promotionQualifyingMonths: Int = 0,
+  val drillProgress: DrillProgressState = DrillProgressState(),
 ) {
   init {
     require(schemaVersion >= 1) { "schemaVersion must be >= 1, got $schemaVersion" }
@@ -103,4 +108,7 @@ data class SaveGame(
       } else {
         FormLevel.fromRatings(recentMatchRatings)
       }
+
+  val effectivePlayingAgeGroup: AgeGroup
+    get() = maxOf(playingAgeGroup ?: lastClubAgeGroup ?: AgeGroup.forAge(player.age), AgeGroup.forAge(player.age))
 }

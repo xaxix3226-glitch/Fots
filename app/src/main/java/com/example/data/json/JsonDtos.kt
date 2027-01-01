@@ -1,14 +1,20 @@
 package com.example.data.json
 
+import com.example.domain.model.AcademyGameEntry
 import com.example.domain.model.AcademyLeague
 import com.example.domain.model.AttributeBaseline
 import com.example.domain.model.AcademyWeeklyState
 import com.example.domain.model.AcademyMonthAccumulator
 import com.example.domain.model.ActiveAcademyWeekRun
+import com.example.domain.model.DrillGrade
+import com.example.domain.model.DrillProgressState
+import com.example.domain.model.DrillSlotState
+import com.example.domain.model.StrikerDrillType
 import com.example.domain.model.InboxState
 import com.example.domain.model.LeagueSeasonRecord
 import com.example.domain.model.PlayerTally
 import com.example.domain.model.RelationshipState
+import com.example.domain.model.RivalPlayer
 import com.example.domain.model.SeasonRecord
 import com.example.domain.model.ShopState
 import com.example.domain.model.TournamentHistoryRecord
@@ -65,6 +71,7 @@ import com.example.domain.model.MomentGroup
 import com.example.domain.model.MomentRatingEntry
 import com.example.domain.model.MomentSize
 import com.example.domain.model.ScheduledBgGoal
+import com.example.domain.model.SubEvent
 import com.example.domain.model.MonthCommentTemplate
 import com.example.domain.model.MonthReport
 import com.example.domain.model.MonthlyPlan
@@ -732,6 +739,9 @@ data class ActiveAcademyWeekRunDto(
   val pendingLeagueMatchId: String? = null,
   val pendingLeagueRoundIndex: Int? = null,
   val accumulator: AcademyMonthAccumulatorDto,
+  val effortWeeklyApplied: Boolean = false,
+  val streetMatchesRemaining: Int = 0,
+  val challengesRemaining: Int = 0,
 ) {
   fun toDomain(): ActiveAcademyWeekRun =
     ActiveAcademyWeekRun(
@@ -751,6 +761,9 @@ data class ActiveAcademyWeekRunDto(
       pendingLeagueMatchId = pendingLeagueMatchId,
       pendingLeagueRoundIndex = pendingLeagueRoundIndex,
       accumulator = accumulator.toDomain(),
+      effortWeeklyApplied = effortWeeklyApplied,
+      streetMatchesRemaining = streetMatchesRemaining,
+      challengesRemaining = challengesRemaining,
     )
 
   companion object {
@@ -773,33 +786,72 @@ data class ActiveAcademyWeekRunDto(
         pendingLeagueMatchId = domain.pendingLeagueMatchId,
         pendingLeagueRoundIndex = domain.pendingLeagueRoundIndex,
         accumulator = AcademyMonthAccumulatorDto.fromDomain(domain.accumulator),
+        effortWeeklyApplied = domain.effortWeeklyApplied,
+        streetMatchesRemaining = domain.streetMatchesRemaining,
+        challengesRemaining = domain.challengesRemaining,
       )
   }
 }
 
 @JsonClass(generateAdapter = true)
 data class MonthlyPlanDto(
-  val slots: List<PlanSlotDto>,
-  val groupIntensities: Map<String, String> = emptyMap(),
-  val specialisedGroup: String? = null,
+  val drill1Points: Int = 0,
+  val drill2Points: Int = 0,
+  val drill1Group: String? = null,
+  val drill2Group: String? = null,
+  val restPoints: Int = 0,
+  val friendsAndFamilyPoints: Int = 0,
+  val jobPoints: Int = 0,
+  val streetMatchPoints: Int = 0,
+  val informalChallengePoints: Int = 0,
+  // Legacy optional field for backward compatibility if parsed directly:
+  val slots: List<PlanSlotDto>? = null,
 ) {
-  fun toDomain(): MonthlyPlan =
-    MonthlyPlan(
-      slots = slots.map { it.toDomain() },
-      groupIntensities =
-        AttributeGroup.entries.associateWith { group ->
-          groupIntensities[group.name]?.let { TrainingIntensity.valueOf(it) }
-            ?: TrainingIntensity.NORMAL
-        },
-      specialisedGroup = specialisedGroup?.let { AttributeGroup.valueOf(it) },
+  fun toDomain(): MonthlyPlan {
+    val hasEffortData =
+      drill1Points > 0 ||
+        drill2Points > 0 ||
+        drill1Group != null ||
+        drill2Group != null ||
+        restPoints > 0 ||
+        friendsAndFamilyPoints > 0 ||
+        jobPoints > 0 ||
+        streetMatchPoints > 0 ||
+        informalChallengePoints > 0
+    if (!hasEffortData && !slots.isNullOrEmpty()) {
+      return MonthlyPlan.fromLegacySlots(
+        slots = slots.map { it.toDomain() },
+        position = Position.ST,
+        hasActiveJob = slots.any { it.type == SlotActivityType.JOB.name },
+        age = 15,
+        isProMode = false,
+      )
+    }
+    return MonthlyPlan(
+      drill1Points = drill1Points.coerceIn(0, com.example.domain.model.DRILL_EFFORT_MAX),
+      drill2Points = drill2Points.coerceIn(0, com.example.domain.model.DRILL_EFFORT_MAX),
+      drill1Group = drill1Group?.let { runCatching { AttributeGroup.valueOf(it) }.getOrNull() },
+      drill2Group = drill2Group?.let { runCatching { AttributeGroup.valueOf(it) }.getOrNull() },
+      restPoints = restPoints.coerceIn(0, com.example.domain.model.MONTHLY_EFFORT_BUDGET),
+      friendsAndFamilyPoints = friendsAndFamilyPoints.coerceIn(0, com.example.domain.model.MONTHLY_EFFORT_BUDGET),
+      jobPoints = jobPoints.coerceIn(0, com.example.domain.model.JOB_EFFORT_MAX),
+      streetMatchPoints = (streetMatchPoints.coerceIn(0, com.example.domain.model.MONTHLY_EFFORT_BUDGET) / 2) * 2,
+      informalChallengePoints = (informalChallengePoints.coerceIn(0, com.example.domain.model.MONTHLY_EFFORT_BUDGET) / 2) * 2,
     )
+  }
 
   companion object {
     fun fromDomain(domain: MonthlyPlan): MonthlyPlanDto =
       MonthlyPlanDto(
-        slots = domain.slots.map { PlanSlotDto.fromDomain(it) },
-        groupIntensities = domain.groupIntensities.entries.associate { (k, v) -> k.name to v.name },
-        specialisedGroup = domain.specialisedGroup?.name,
+        drill1Points = domain.drill1Points,
+        drill2Points = domain.drill2Points,
+        drill1Group = domain.drill1Group?.name,
+        drill2Group = domain.drill2Group?.name,
+        restPoints = domain.restPoints,
+        friendsAndFamilyPoints = domain.friendsAndFamilyPoints,
+        jobPoints = domain.jobPoints,
+        streetMatchPoints = domain.streetMatchPoints,
+        informalChallengePoints = domain.informalChallengePoints,
       )
   }
 }
@@ -882,6 +934,7 @@ data class MonthReportDto(
   val isProReport: Boolean = false,
   val tally: PlayerTally = PlayerTally(),
   val season: SeasonRecord? = null,
+  val drillSummaries: List<String> = emptyList(),
 ) {
   fun toDomain(): MonthReport =
     MonthReport(
@@ -912,6 +965,7 @@ data class MonthReportDto(
       isProReport = isProReport,
       tally = tally,
       season = season,
+      drillSummaries = drillSummaries,
     )
 
   companion object {
@@ -944,6 +998,7 @@ data class MonthReportDto(
         isProReport = domain.isProReport,
         tally = domain.tally,
         season = domain.season,
+        drillSummaries = domain.drillSummaries,
       )
   }
 }
@@ -1176,12 +1231,27 @@ data class ScheduledBgGoalDto(
   val minute: Int,
   val isFor: Boolean,
   val applied: Boolean = false,
+  val scorerName: String? = null,
+  val assisterName: String? = null,
 ) {
-  fun toDomain(): ScheduledBgGoal = ScheduledBgGoal(minute = minute, isFor = isFor, applied = applied)
+  fun toDomain(): ScheduledBgGoal =
+    ScheduledBgGoal(
+      minute = minute,
+      isFor = isFor,
+      applied = applied,
+      scorerName = scorerName,
+      assisterName = assisterName,
+    )
 
   companion object {
     fun fromDomain(domain: ScheduledBgGoal): ScheduledBgGoalDto =
-      ScheduledBgGoalDto(minute = domain.minute, isFor = domain.isFor, applied = domain.applied)
+      ScheduledBgGoalDto(
+        minute = domain.minute,
+        isFor = domain.isFor,
+        applied = domain.applied,
+        scorerName = domain.scorerName,
+        assisterName = domain.assisterName,
+      )
   }
 }
 
@@ -1291,6 +1361,26 @@ data class ActiveMatchStateDto(
   val savesMade: Int = 0,
   val momentRatingDeltas: List<MomentRatingEntryDto> = emptyList(),
   val scheduledBgGoals: List<ScheduledBgGoalDto> = emptyList(),
+  val teamScorers: List<String> = emptyList(),
+  val teamAssisters: List<String> = emptyList(),
+  val oppScorers: List<String> = emptyList(),
+  val oppAssisters: List<String> = emptyList(),
+  val squad: List<RivalPlayer> = emptyList(),
+  val opponentSquad: List<RivalPlayer> = emptyList(),
+  val tightlyMarked: Boolean = false,
+  val ageGroupAtStart: String? = null,
+  val rollingSubsAllowed: Boolean = false,
+  val maxTeamSubs: Int = 5,
+  val teamSubsUsed: Int = 0,
+  val coachTrustAtStart: Int = 50,
+  val bigMatchNext: Boolean = false,
+  val baseEnergyCost: Int = 0,
+  val onPitch: Boolean = true,
+  val minutesPlayed: Int = 0,
+  val hasBeenSubbedOff: Boolean = false,
+  val lastSubCheckMinute: Int = 0,
+  val subEvents: List<SubEvent> = emptyList(),
+  val energyRefund: Int = 0,
 ) {
   fun toDomain(): ActiveMatchState =
     ActiveMatchState(
@@ -1346,6 +1436,26 @@ data class ActiveMatchStateDto(
       savesMade = savesMade,
       momentRatingDeltas = momentRatingDeltas.map { it.toDomain() },
       scheduledBgGoals = scheduledBgGoals.map { it.toDomain() },
+      teamScorers = teamScorers,
+      teamAssisters = teamAssisters,
+      oppScorers = oppScorers,
+      oppAssisters = oppAssisters,
+      squad = squad,
+      opponentSquad = opponentSquad,
+      tightlyMarked = tightlyMarked,
+      ageGroupAtStart = ageGroupAtStart?.let { runCatching { AgeGroup.valueOf(it) }.getOrNull() },
+      rollingSubsAllowed = rollingSubsAllowed,
+      maxTeamSubs = maxTeamSubs,
+      teamSubsUsed = teamSubsUsed,
+      coachTrustAtStart = coachTrustAtStart,
+      bigMatchNext = bigMatchNext,
+      baseEnergyCost = baseEnergyCost,
+      onPitch = onPitch,
+      minutesPlayed = minutesPlayed,
+      hasBeenSubbedOff = hasBeenSubbedOff,
+      lastSubCheckMinute = lastSubCheckMinute,
+      subEvents = subEvents,
+      energyRefund = energyRefund,
     )
 
   companion object {
@@ -1403,6 +1513,26 @@ data class ActiveMatchStateDto(
         savesMade = domain.savesMade,
         momentRatingDeltas = domain.momentRatingDeltas.map { MomentRatingEntryDto.fromDomain(it) },
         scheduledBgGoals = domain.scheduledBgGoals.map { ScheduledBgGoalDto.fromDomain(it) },
+        teamScorers = domain.teamScorers,
+        teamAssisters = domain.teamAssisters,
+        oppScorers = domain.oppScorers,
+        oppAssisters = domain.oppAssisters,
+        squad = domain.squad,
+        opponentSquad = domain.opponentSquad,
+        tightlyMarked = domain.tightlyMarked,
+        ageGroupAtStart = domain.ageGroupAtStart?.name,
+        rollingSubsAllowed = domain.rollingSubsAllowed,
+        maxTeamSubs = domain.maxTeamSubs,
+        teamSubsUsed = domain.teamSubsUsed,
+        coachTrustAtStart = domain.coachTrustAtStart,
+        bigMatchNext = domain.bigMatchNext,
+        baseEnergyCost = domain.baseEnergyCost,
+        onPitch = domain.onPitch,
+        minutesPlayed = domain.minutesPlayed,
+        hasBeenSubbedOff = domain.hasBeenSubbedOff,
+        lastSubCheckMinute = domain.lastSubCheckMinute,
+        subEvents = domain.subEvents,
+        energyRefund = domain.energyRefund,
       )
   }
 }
@@ -1455,8 +1585,8 @@ data class ActiveChallengeStateDto(
 data class ActiveMonthRunDto(
   val startDate: String,
   val monthLabel: String,
-  val orderedSlots: List<PlanSlotDto>,
-  val nextSlotIndex: Int,
+  val orderedSlots: List<PlanSlotDto> = emptyList(),
+  val nextSlotIndex: Int = 0,
   val startEnergyAfterRecovery: Int,
   val executedTrainingSlots: Map<String, Int> = emptyMap(),
   val hadAnyInjuredDays: Boolean = false,
@@ -1484,6 +1614,9 @@ data class ActiveMonthRunDto(
   val scoutEventsThisMonth: List<String> = emptyList(),
   val trophyWonThisMonth: Boolean = false,
   val bestRatingThisMonth: Double = 0.0,
+  val effortPassiveApplied: Boolean = false,
+  val streetMatchesRemaining: Int = 0,
+  val challengesRemaining: Int = 0,
 ) {
   fun toDomain(): ActiveMonthRun =
     ActiveMonthRun(
@@ -1520,6 +1653,9 @@ data class ActiveMonthRunDto(
       scoutEventsThisMonth = scoutEventsThisMonth,
       trophyWonThisMonth = trophyWonThisMonth,
       bestRatingThisMonth = bestRatingThisMonth,
+      effortPassiveApplied = effortPassiveApplied,
+      streetMatchesRemaining = streetMatchesRemaining,
+      challengesRemaining = challengesRemaining,
     )
 
   companion object {
@@ -1558,6 +1694,9 @@ data class ActiveMonthRunDto(
         scoutEventsThisMonth = domain.scoutEventsThisMonth,
         trophyWonThisMonth = domain.trophyWonThisMonth,
         bestRatingThisMonth = domain.bestRatingThisMonth,
+        effortPassiveApplied = domain.effortPassiveApplied,
+        streetMatchesRemaining = domain.streetMatchesRemaining,
+        challengesRemaining = domain.challengesRemaining,
       )
   }
 }
@@ -2017,7 +2156,7 @@ data class ActiveProWeekRunDto(
   val weekNumber: Int,
   val periodLabel: String,
   val isOffSeason: Boolean,
-  val orderedSlots: List<PlanSlotDto>,
+  val orderedSlots: List<PlanSlotDto> = emptyList(),
   val nextSlotIndex: Int = 0,
   val startEnergyAfterRecovery: Int,
   val executedTrainingSlots: Map<String, Int> = emptyMap(),
@@ -2039,6 +2178,8 @@ data class ActiveProWeekRunDto(
   val monthBigSuccesses: Int = 0,
   val reputationDelta: Int = 0,
   val challengesPlayed: Int = 0,
+  val effortWeeklyApplied: Boolean = false,
+  val challengesRemaining: Int = 0,
 ) {
   fun toDomain(): ActiveProWeekRun =
     ActiveProWeekRun(
@@ -2070,6 +2211,8 @@ data class ActiveProWeekRunDto(
       monthBigSuccesses = monthBigSuccesses,
       reputationDelta = reputationDelta,
       challengesPlayed = challengesPlayed,
+      effortWeeklyApplied = effortWeeklyApplied,
+      challengesRemaining = challengesRemaining,
     )
 
   companion object {
@@ -2103,6 +2246,8 @@ data class ActiveProWeekRunDto(
         monthBigSuccesses = domain.monthBigSuccesses,
         reputationDelta = domain.reputationDelta,
         challengesPlayed = domain.challengesPlayed,
+        effortWeeklyApplied = domain.effortWeeklyApplied,
+        challengesRemaining = domain.challengesRemaining,
       )
   }
 }
@@ -2125,6 +2270,7 @@ data class ProCareerStateDto(
   val neglectWeekStreaks: Map<String, Int> = emptyMap(),
   val fitWeekStarts: List<Boolean> = emptyList(),
   val loanMatchRatings: List<Double> = emptyList(),
+  val teenFirstTeamRatings: List<Double> = emptyList(),
   val rivalInjuryWeeksLeft: Int = 0,
   val trustLostToInjury: Int = 0,
   val refusingToPlay: Boolean = false,
@@ -2170,6 +2316,7 @@ data class ProCareerStateDto(
         neglectWeekStreaks.entries.associate { (k, v) -> AttributeGroup.valueOf(k) to v },
       fitWeekStarts = fitWeekStarts,
       loanMatchRatings = loanMatchRatings,
+      teenFirstTeamRatings = teenFirstTeamRatings,
       rivalInjuryWeeksLeft = rivalInjuryWeeksLeft,
       trustLostToInjury = trustLostToInjury,
       refusingToPlay = refusingToPlay,
@@ -2213,6 +2360,7 @@ data class ProCareerStateDto(
         neglectWeekStreaks = domain.neglectWeekStreaks.entries.associate { (k, v) -> k.name to v },
         fitWeekStarts = domain.fitWeekStarts,
         loanMatchRatings = domain.loanMatchRatings,
+        teenFirstTeamRatings = domain.teenFirstTeamRatings,
         rivalInjuryWeeksLeft = domain.rivalInjuryWeeksLeft,
         trustLostToInjury = domain.trustLostToInjury,
         refusingToPlay = domain.refusingToPlay,
@@ -2235,6 +2383,61 @@ data class ProCareerStateDto(
         proAssists = domain.proAssists,
         happinessFractionCarry = domain.happinessFractionCarry,
         activeWeekRun = domain.activeWeekRun?.let { ActiveProWeekRunDto.fromDomain(it) },
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class DrillSlotStateDto(
+  val drillType: String? = null,
+  val level: Int = 1,
+  val grade: String? = null,
+  val hits: Int? = null,
+  val totalShots: Int? = null,
+) {
+  fun toDomain(): DrillSlotState =
+    DrillSlotState(
+      drillType = drillType?.let { runCatching { StrikerDrillType.valueOf(it) }.getOrNull() },
+      level = level.coerceIn(1, com.example.domain.model.DRILL_MAX_LEVEL),
+      grade = grade?.let { runCatching { DrillGrade.valueOf(it) }.getOrNull() },
+      hits = hits,
+      totalShots = totalShots,
+    )
+
+  companion object {
+    fun fromDomain(domain: DrillSlotState): DrillSlotStateDto =
+      DrillSlotStateDto(
+        drillType = domain.drillType?.name,
+        level = domain.level,
+        grade = domain.grade?.name,
+        hits = domain.hits,
+        totalShots = domain.totalShots,
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class DrillProgressStateDto(
+  val unlockedLevels: Map<String, Int> = emptyMap(),
+  val monthlySlots: List<DrillSlotStateDto> = emptyList(),
+) {
+  fun toDomain(): DrillProgressState {
+    val parsedUnlocked = mutableMapOf<StrikerDrillType, Int>()
+    unlockedLevels.forEach { (k, v) ->
+      val type = runCatching { StrikerDrillType.valueOf(k) }.getOrNull()
+      if (type != null) parsedUnlocked[type] = v.coerceIn(1, com.example.domain.model.DRILL_MAX_LEVEL)
+    }
+    return DrillProgressState(
+      unlockedLevels = parsedUnlocked,
+      monthlySlots = monthlySlots.map { it.toDomain() },
+    )
+  }
+
+  companion object {
+    fun fromDomain(domain: DrillProgressState): DrillProgressStateDto =
+      DrillProgressStateDto(
+        unlockedLevels = domain.unlockedLevels.entries.associate { (k, v) -> k.name to v },
+        monthlySlots = domain.monthlySlots.map { DrillSlotStateDto.fromDomain(it) },
       )
   }
 }
@@ -2317,6 +2520,11 @@ data class SaveGameDto(
   val tournamentHistory: List<TournamentHistoryRecord> = emptyList(),
   val tournamentHistoryTotals: TournamentHistoryTotals = TournamentHistoryTotals(),
   val activeAcademyWeekRun: ActiveAcademyWeekRunDto? = null,
+  val playingAgeGroup: String? = null,
+  val recentAcademyGames: List<AcademyGameEntry> = emptyList(),
+  val promotionInviteGroup: String? = null,
+  val promotionQualifyingMonths: Int = 0,
+  val drillProgress: DrillProgressStateDto = DrillProgressStateDto(),
 ) {
   fun toDomain(): SaveGame =
     SaveGame(
@@ -2391,6 +2599,11 @@ data class SaveGameDto(
       tournamentHistory = tournamentHistory,
       tournamentHistoryTotals = tournamentHistoryTotals,
       activeAcademyWeekRun = activeAcademyWeekRun?.toDomain(),
+      playingAgeGroup = playingAgeGroup?.let { runCatching { AgeGroup.valueOf(it) }.getOrNull() },
+      recentAcademyGames = recentAcademyGames,
+      promotionInviteGroup = promotionInviteGroup?.let { runCatching { AgeGroup.valueOf(it) }.getOrNull() },
+      promotionQualifyingMonths = promotionQualifyingMonths,
+      drillProgress = drillProgress.toDomain(),
     )
 
   companion object {
@@ -2467,6 +2680,11 @@ data class SaveGameDto(
         tournamentHistoryTotals = domain.tournamentHistoryTotals,
         activeAcademyWeekRun =
           domain.activeAcademyWeekRun?.let { ActiveAcademyWeekRunDto.fromDomain(it) },
+        playingAgeGroup = domain.playingAgeGroup?.name,
+        recentAcademyGames = domain.recentAcademyGames,
+        promotionInviteGroup = domain.promotionInviteGroup?.name,
+        promotionQualifyingMonths = domain.promotionQualifyingMonths,
+        drillProgress = DrillProgressStateDto.fromDomain(domain.drillProgress),
       )
   }
 }

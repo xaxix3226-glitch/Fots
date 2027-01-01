@@ -247,7 +247,19 @@ class Prompt21Test {
 
   @Test
   fun headCoach_noticesAndFirstTeamTraining_andTransfersBondToManagerTrustOnProSign() {
-    val save0 = RelationshipsEngine.ensureRelationships(testSave(age = 16, clubId = "club_x", coachTrust = 50), Random(1))
+    val games = List(10) {
+      com.example.domain.model.AcademyGameEntry(
+        goals = 1,
+        assists = 0,
+        rating = 7.8,
+        ageGroup = com.example.domain.model.AgeGroup.U19,
+      )
+    }
+    val base = testSave(age = 16, clubId = "club_x", coachTrust = 50).copy(
+      playingAgeGroup = com.example.domain.model.AgeGroup.U19,
+      recentAcademyGames = games,
+    )
+    val save0 = RelationshipsEngine.ensureRelationships(base, Random(1))
     val hc = save0.relationships.headCoach!!
     val saveWithBond = RelationshipsEngine.adjustBond(save0, hc.id, 15) // 75
 

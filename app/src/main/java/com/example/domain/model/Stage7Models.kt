@@ -1,9 +1,12 @@
 package com.example.domain.model
 
+import com.squareup.moshi.JsonClass
+
 const val ENGLAND_MIN_PRO_AGE: Int = 17
 const val DEFAULT_MIN_PRO_AGE: Int = 16
 const val PROMISE_AGE: Int = 15
 const val ACADEMY_RELEASE_AGE: Int = 20
+const val U21_PRO_MAX_AGE: Int = 22
 const val TRIAL_RETRY_MONTHS: Int = 6
 const val INVITE_VALID_MONTHS: Int = 2
 const val LEAGUE_MATCHES_PER_MONTH: Int = 4
@@ -64,11 +67,30 @@ data class ClubWheelOption(
   val sweepAngleDeg: Float,
 )
 
-enum class AgeGroup(val displayName: String) {
-  U13("U13"),
-  U15("U15"),
-  U16("U16"),
-  U19("U19");
+enum class AgeGroup(val displayName: String, val minAge: Int) {
+  U13("U13", 12),
+  U15("U15", 13),
+  U16("U16", 15),
+  U19("U19", 16),
+  U21("U21", 19);
+
+  fun nextGroup(): AgeGroup? =
+    when (this) {
+      U13 -> U15
+      U15 -> U16
+      U16 -> U19
+      U19 -> U21
+      U21 -> null
+    }
+
+  fun previousGroup(): AgeGroup? =
+    when (this) {
+      U13 -> null
+      U15 -> U13
+      U16 -> U15
+      U19 -> U16
+      U21 -> U19
+    }
 
   companion object {
     fun forAge(age: Int): AgeGroup =
@@ -76,10 +98,25 @@ enum class AgeGroup(val displayName: String) {
         age <= 12 -> U13
         age <= 14 -> U15
         age == 15 -> U16
-        else -> U19
+        age <= 18 -> U19
+        else -> U21
       }
+
+    fun effectiveStrengthAge(playerAge: Int, playingGroup: AgeGroup): Int =
+      maxOf(playerAge, playingGroup.minAge)
+
+    fun canPlayU21(age: Int, hasProContract: Boolean): Boolean =
+      if (hasProContract) age < U21_PRO_MAX_AGE else age < ACADEMY_RELEASE_AGE
   }
 }
+
+@JsonClass(generateAdapter = true)
+data class AcademyGameEntry(
+  val goals: Int = 0,
+  val assists: Int = 0,
+  val rating: Double = 6.0,
+  val ageGroup: AgeGroup = AgeGroup.U13,
+)
 
 data class TrialOpportunity(
   val id: String,

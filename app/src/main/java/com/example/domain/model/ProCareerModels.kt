@@ -3,6 +3,7 @@ package com.example.domain.model
 const val PRO_WEEKLY_SLOT_COUNT: Int = 4
 const val PRO_WEEKLY_ENERGY_RECOVERY: Int = 25
 const val PRO_MATCH_ENERGY_COST: Int = 14
+const val PRO_AUTOMATIC_TEAM_TRAIN_ENERGY: Int = 11
 const val PRO_NEGLECT_THRESHOLD_WEEKS: Int = 12
 const val PRO_CAREER_END_AGE: Int = 23
 
@@ -47,7 +48,7 @@ data class ActiveProWeekRun(
   val weekNumber: Int,
   val periodLabel: String,
   val isOffSeason: Boolean,
-  val orderedSlots: List<PlanSlot>,
+  val orderedSlots: List<PlanSlot> = emptyList(),
   val nextSlotIndex: Int = 0,
   val startEnergyAfterRecovery: Int,
   val executedTrainingSlots: Map<AttributeGroup, Int> = emptyMap(),
@@ -69,6 +70,8 @@ data class ActiveProWeekRun(
   val monthBigSuccesses: Int = 0,
   val reputationDelta: Int = 0,
   val challengesPlayed: Int = 0,
+  val effortWeeklyApplied: Boolean = false,
+  val challengesRemaining: Int = 0,
 )
 
 data class ProCareerState(
@@ -83,11 +86,12 @@ data class ProCareerState(
   val introCompleted: Boolean = false,
   val careerCompletedAt23: Boolean = false,
   val weeklySlots: List<PlanSlot> = List(PRO_WEEKLY_SLOT_COUNT) { PlanSlot.REST },
-  val groupIntensities: Map<AttributeGroup, TrainingIntensity> = MonthlyPlan.defaultGroupIntensities(),
+  val groupIntensities: Map<AttributeGroup, TrainingIntensity> = AttributeGroup.entries.associateWith { TrainingIntensity.NORMAL },
   val specialisedGroup: AttributeGroup? = null,
   val neglectWeekStreaks: Map<AttributeGroup, Int> = emptyMap(),
   val fitWeekStarts: List<Boolean> = emptyList(),
   val loanMatchRatings: List<Double> = emptyList(),
+  val teenFirstTeamRatings: List<Double> = emptyList(),
   val rivalInjuryWeeksLeft: Int = 0,
   val trustLostToInjury: Int = 0,
   val refusingToPlay: Boolean = false,
@@ -112,9 +116,6 @@ data class ProCareerState(
   val activeWeekRun: ActiveProWeekRun? = null,
 ) {
   init {
-    require(weeklySlots.size == PRO_WEEKLY_SLOT_COUNT) {
-      "Pro weekly plan must have exactly $PRO_WEEKLY_SLOT_COUNT slots, got ${weeklySlots.size}"
-    }
     require(monthlyWage >= 0L) { "monthlyWage must be >= 0, got $monthlyWage" }
     require(currentWeek in 0..4) { "currentWeek must be 0..4, got $currentWeek" }
     require(rivalInjuryWeeksLeft >= 0) { "rivalInjuryWeeksLeft must be >= 0" }

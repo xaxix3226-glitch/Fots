@@ -266,6 +266,7 @@
     <string name="label_match_moment_ratings">Moment ratings</string>
     <string name="label_match_work_harder_cost">Work harder: -5 extra energy</string>
     <string name="label_match_kickoff_ready">Ready for kick off</string>
+    <string name="label_match_tightly_marked">Tightly marked — Top 3 league scorer (-6% shots, +6% passes)</string>
     <string name="screen_messages_title">Messages</string>
     <string name="action_messages">Messages</string>
     <string name="action_messages_unread_format">Messages (%1$d)</string>
@@ -385,4 +386,24 @@
     <string name="dialog_shop_confirm_message">Buy %1$s for %2$s?</string>
     <string name="label_shop_category_hint">Tap a category to view items</string>
     <string name="label_shop_boots_bonus_active">Best active boots: +%1$d%% match choice success</string>
+    <string name="label_effort_points_left_format">Points left: %1$d / %2$d</string>
+    <string name="label_effort_expected_energy_format">Expected end energy: %1$d</string>
+    <string name="label_effort_team_auto_note">Team training is automatic. Effort repeats every month until changed.</string>
+    <string name="label_effort_drill_one">Drill 1</string>
+    <string name="label_effort_drill_two">Drill 2</string>
+    <string name="label_effort_friends_family">Friends and family</string>
+    <string name="label_effort_job">Job</string>
+    <string name="label_effort_street_match">Street match</string>
+    <string name="label_effort_informal_challenge">Informal challenge</string>
+    <string name="label_effort_points_value_format">%1$d pts</string>
+    <string name="label_effort_choose_points">Points</string>
+    <string name="label_effort_choose_focus">Training group</string>
+    <string name="label_effort_striker_drill_actions">Striker drill</string>
+    <string name="label_effort_auto_skip_note">Skip grade (100%)</string>
+    <string name="label_effort_injury_risk_format">+%1$d%% injury risk</string>
+    <string name="label_effort_rest_sub_format">+%1$d energy/pt</string>
+    <string name="label_effort_friends_sub">Happiness &amp; all active bonds</string>
+    <string name="label_effort_job_sub_format">R%1$d/mo · max 5 pts</string>
+    <string name="label_effort_match_cost_sub">2 pts per match</string>
+    <string name="label_effort_challenge_cost_sub">2 pts per challenge</string>
 </resources>

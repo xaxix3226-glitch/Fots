@@ -1,6 +1,7 @@
 package com.example.domain.logic
 
 import com.example.domain.model.ActiveTournamentState
+import com.example.domain.model.AgeGroup
 import com.example.domain.model.AwardCandidate
 import com.example.domain.model.ClubDefinition
 import com.example.domain.model.ClubTier
@@ -40,6 +41,27 @@ import kotlin.random.Random
 object LeagueAndRivalsEngine {
 
   const val USER_PLAYER_ID: String = "user_player"
+  const val TIGHTLY_MARKED_MIN_GAMES: Int = 5
+
+  /**
+   * After 5 league games, returns true when the user is inside the league's top 3 scorers.
+   */
+  fun isUserTightlyMarked(season: LeagueSeasonRecord?, clubId: String): Boolean {
+    if (season == null) return false
+    val clubPlayed = season.fixtures.count { it.played && (it.homeClubId == clubId || it.awayClubId == clubId) }
+    if (clubPlayed < TIGHTLY_MARKED_MIN_GAMES) return false
+    val topThree =
+      season.allPlayers
+        .filter { it.goals > 0 }
+        .sortedWith(
+          compareByDescending<RivalPlayer> { it.goals }
+            .thenBy { it.appearances }
+            .thenByDescending { it.averageRating }
+            .thenBy { it.name }
+        )
+        .take(3)
+    return topThree.any { it.isUser }
+  }
 
   private val SQUAD_POSITIONS: List<Position> = listOf(
     Position.GK, Position.CB, Position.CB, Position.LB, Position.RB,
@@ -261,7 +283,10 @@ object LeagueAndRivalsEngine {
     startYear: Int,
     isMidSeasonJanJoin: Boolean = false,
     seed: Long,
+    ageGroup: AgeGroup? = null,
   ): LeagueSeasonRecord {
+    val targetGroup = ageGroup ?: save.effectivePlayingAgeGroup
+    val strengthAge = AgeGroup.effectiveStrengthAge(save.player.age, targetGroup)
     val clubs = pickLeagueClubs(allClubs, playerClub, seed)
     val clubIds = clubs.map { it.id }
     val clubNames = clubs.associate { it.id to it.name }
@@ -319,12 +344,12 @@ object LeagueAndRivalsEngine {
 
     val allPlayers =
       clubs.flatMap { club ->
-        val level = baseTeamLevelForClub(save.player.age, club)
+        val level = baseTeamLevelForClub(strengthAge, club)
         val isPlayerClub = club.id == playerClub.id
         generateRivalSquad(
           teamId = club.id,
           teamLevel = level,
-          age = save.player.age,
+          age = strengthAge,
           seed = seed,
           excludeUserPosition = if (isPlayerClub) save.player.position else null,
           userPlayer = if (isPlayerClub) save.player else null,
@@ -336,7 +361,7 @@ object LeagueAndRivalsEngine {
       teamId = playerClub.id,
       position = save.player.position,
       age = save.player.age,
-      strength = baseTeamLevelForClub(save.player.age, playerClub),
+      strength = baseTeamLevelForClub(strengthAge, playerClub),
       isUser = true,
     )
 
@@ -359,6 +384,7 @@ object LeagueAndRivalsEngine {
       awardWinners = emptyMap(),
       awardStandings = emptyList(),
       completed = false,
+      ageGroup = targetGroup,
     )
 
     if (isMidSeasonJanJoin) {
@@ -460,7 +486,7 @@ object LeagueAndRivalsEngine {
     return (k - 1).coerceIn(0, 8)
   }
 
-  private fun goalWeight(player: RivalPlayer): Double {
+  internal fun goalWeight(player: RivalPlayer): Double {
     val posW =
       when (MomentGroup.fromPosition(player.position)) {
         MomentGroup.ATT -> 5.0
@@ -472,7 +498,7 @@ object LeagueAndRivalsEngine {
     return posW * (0.5 + player.strength / 14.0)
   }
 
-  private fun assistWeight(player: RivalPlayer): Double {
+  internal fun assistWeight(player: RivalPlayer): Double {
     val posW =
       when (player.position) {
         Position.CAM, Position.CM -> 4.0
@@ -486,7 +512,7 @@ object LeagueAndRivalsEngine {
     return posW * (0.5 + player.strength / 14.0)
   }
 
-  private fun pickWeighted(pool: List<RivalPlayer>, weightFn: (RivalPlayer) -> Double, rng: Random): RivalPlayer {
+  internal fun pickWeighted(pool: List<RivalPlayer>, weightFn: (RivalPlayer) -> Double, rng: Random): RivalPlayer {
     val total = pool.sumOf(weightFn)
     if (total <= 0.0) return pool[rng.nextInt(pool.size)]
     var r = rng.nextDouble() * total
@@ -520,12 +546,18 @@ object LeagueAndRivalsEngine {
     rng: Random,
     userStatLine: MatchPlayerStatLine? = null,
     userIsHome: Boolean = true,
+    knownHomeScorers: List<String>? = null,
+    knownHomeAssisters: List<String>? = null,
+    knownAwayScorers: List<String>? = null,
+    knownAwayAssisters: List<String>? = null,
   ): SimulatedMatchOutcome {
     fun buildTeamLines(
       squad: List<RivalPlayer>,
       teamGoals: Int,
       oppGoals: Int,
       withUser: Boolean,
+      knownScorers: List<String>?,
+      knownAssisters: List<String>?,
     ): Triple<List<String>, List<String>, List<MatchPlayerStatLine>> {
       val rivals = squad.filterNot { it.isUser }
       val scorers = mutableListOf<String>()
@@ -535,29 +567,80 @@ object LeagueAndRivalsEngine {
 
       val userGoalsUsed = if (withUser && userStatLine != null) userStatLine.goals.coerceIn(0, teamGoals) else 0
       val userAssistsUsed = if (withUser && userStatLine != null) userStatLine.assists.coerceIn(0, teamGoals) else 0
+      var userGoalsCredited = userGoalsUsed
+      var userAssistsCredited = userAssistsUsed
 
-      if (withUser && userStatLine != null && userGoalsUsed > 0) {
-        repeat(userGoalsUsed) { scorers.add(userStatLine.playerName) }
-        goalCount[userStatLine.playerId] = userGoalsUsed
-      }
-      if (withUser && userStatLine != null && userAssistsUsed > 0) {
-        repeat(userAssistsUsed) { assisters.add(userStatLine.playerName) }
-        assistCount[userStatLine.playerId] = userAssistsUsed
+      if (knownScorers != null) {
+        userGoalsCredited = 0
+        for (name in knownScorers) {
+          scorers.add(name)
+          if (withUser && userStatLine != null && name == userStatLine.playerName && userGoalsCredited < userGoalsUsed) {
+            userGoalsCredited += 1
+            goalCount[userStatLine.playerId] = (goalCount[userStatLine.playerId] ?: 0) + 1
+          } else {
+            val teammate = rivals.firstOrNull { it.name == name }
+            if (teammate != null) {
+              goalCount[teammate.id] = (goalCount[teammate.id] ?: 0) + 1
+            }
+          }
+        }
+      } else {
+        if (withUser && userStatLine != null && userGoalsUsed > 0) {
+          repeat(userGoalsUsed) { scorers.add(userStatLine.playerName) }
+          goalCount[userStatLine.playerId] = userGoalsUsed
+        }
+
+        val remainingGoals = (teamGoals - userGoalsUsed).coerceAtLeast(0)
+        val pickedNonUserScorers = mutableListOf<RivalPlayer>()
+        repeat(remainingGoals) {
+          val scorer = if (rivals.isNotEmpty()) pickWeighted(rivals, ::goalWeight, rng) else squad.first()
+          scorers.add(scorer.name)
+          pickedNonUserScorers.add(scorer)
+          goalCount[scorer.id] = (goalCount[scorer.id] ?: 0) + 1
+        }
+
+        if (knownAssisters == null) {
+          if (withUser && userStatLine != null && userAssistsUsed > 0) {
+            repeat(userAssistsUsed) { assisters.add(userStatLine.playerName) }
+            assistCount[userStatLine.playerId] = userAssistsUsed
+          }
+
+          val remainingAssistsCap = (teamGoals - userAssistsUsed).coerceAtLeast(0)
+          for (idx in 0 until remainingAssistsCap) {
+            if (rng.nextDouble() < 0.78 && rivals.isNotEmpty()) {
+              val scorerForGoal = pickedNonUserScorers.getOrNull(idx)
+              val pool =
+                if (scorerForGoal != null && rivals.size > 1) {
+                  rivals.filterNot { it.id == scorerForGoal.id }
+                } else {
+                  rivals
+                }
+              val assist = pickWeighted(pool, ::assistWeight, rng)
+              assisters.add(assist.name)
+              assistCount[assist.id] = (assistCount[assist.id] ?: 0) + 1
+            }
+          }
+        }
       }
 
-      val remainingGoals = (teamGoals - userGoalsUsed).coerceAtLeast(0)
-      repeat(remainingGoals) {
-        val scorer = if (rivals.isNotEmpty()) pickWeighted(rivals, ::goalWeight, rng) else squad.first()
-        scorers.add(scorer.name)
-        goalCount[scorer.id] = (goalCount[scorer.id] ?: 0) + 1
-      }
-
-      val remainingAssistsCap = (teamGoals - userAssistsUsed).coerceAtLeast(0)
-      repeat(remainingAssistsCap) {
-        if (rng.nextDouble() < 0.78 && rivals.isNotEmpty()) {
-          val assist = pickWeighted(rivals, ::assistWeight, rng)
-          assisters.add(assist.name)
-          assistCount[assist.id] = (assistCount[assist.id] ?: 0) + 1
+      if (knownAssisters != null) {
+        userAssistsCredited = 0
+        for (name in knownAssisters) {
+          assisters.add(name)
+          if (withUser && userStatLine != null && name == userStatLine.playerName && userAssistsCredited < userAssistsUsed) {
+            userAssistsCredited += 1
+            assistCount[userStatLine.playerId] = (assistCount[userStatLine.playerId] ?: 0) + 1
+          } else {
+            val teammate = rivals.firstOrNull { it.name == name }
+            if (teammate != null) {
+              assistCount[teammate.id] = (assistCount[teammate.id] ?: 0) + 1
+            }
+          }
+        }
+      } else if (knownScorers != null) {
+        if (withUser && userStatLine != null && userAssistsUsed > 0) {
+          repeat(userAssistsUsed) { assisters.add(userStatLine.playerName) }
+          assistCount[userStatLine.playerId] = userAssistsUsed
         }
       }
 
@@ -565,7 +648,7 @@ object LeagueAndRivalsEngine {
       val lines =
         squad.map { p ->
           if (withUser && p.isUser && userStatLine != null) {
-            userStatLine.copy(goals = userGoalsUsed, assists = userAssistsUsed)
+            userStatLine.copy(goals = userGoalsCredited, assists = userAssistsCredited)
           } else if (p.isUser) {
             // Unselected / rested user does NOT receive fabricated stats!
             MatchPlayerStatLine(
@@ -624,8 +707,24 @@ object LeagueAndRivalsEngine {
       return Triple(scorers, assisters, lines)
     }
 
-    val (hScorers, hAssisters, hLines) = buildTeamLines(homeSquad, homeGoals, awayGoals, withUser = userIsHome && userStatLine != null)
-    val (aScorers, aAssisters, aLines) = buildTeamLines(awaySquad, awayGoals, homeGoals, withUser = !userIsHome && userStatLine != null)
+    val (hScorers, hAssisters, hLines) =
+      buildTeamLines(
+        squad = homeSquad,
+        teamGoals = homeGoals,
+        oppGoals = awayGoals,
+        withUser = userIsHome && userStatLine != null,
+        knownScorers = knownHomeScorers,
+        knownAssisters = knownHomeAssisters,
+      )
+    val (aScorers, aAssisters, aLines) =
+      buildTeamLines(
+        squad = awaySquad,
+        teamGoals = awayGoals,
+        oppGoals = homeGoals,
+        withUser = !userIsHome && userStatLine != null,
+        knownScorers = knownAwayScorers,
+        knownAssisters = knownAwayAssisters,
+      )
 
     return SimulatedMatchOutcome(
       homeGoals = homeGoals,
@@ -675,6 +774,10 @@ object LeagueAndRivalsEngine {
     userStatLine: MatchPlayerStatLine? = null,
     userIsHome: Boolean = true,
     seed: Long,
+    knownHomeScorers: List<String>? = null,
+    knownHomeAssisters: List<String>? = null,
+    knownAwayScorers: List<String>? = null,
+    knownAwayAssisters: List<String>? = null,
   ): LeagueSeasonRecord {
     val idx = season.fixtures.indexOfFirst { it.matchId == matchId }
     if (idx < 0) return season
@@ -699,6 +802,10 @@ object LeagueAndRivalsEngine {
         rng = rng,
         userStatLine = userStatLine,
         userIsHome = userIsHome,
+        knownHomeScorers = knownHomeScorers,
+        knownHomeAssisters = knownHomeAssisters,
+        knownAwayScorers = knownAwayScorers,
+        knownAwayAssisters = knownAwayAssisters,
       )
 
     val cleanSheets = mutableSetOf<String>()

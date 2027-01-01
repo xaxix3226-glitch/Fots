@@ -42,8 +42,14 @@ import com.example.ui.screens.ScenarioScreen
 import com.example.ui.screens.SkillRevealScreen
 import com.example.ui.screens.StartScreen
 import com.example.ui.screens.TournamentScreen
+import com.example.ui.screens.AerialDrillScreen
+import com.example.ui.screens.ConesDrillScreen
+import com.example.ui.screens.FinishingDrillScreen
+import com.example.ui.screens.FirstTouchDrillScreen
+import com.example.ui.screens.SprintsDrillScreen
 import com.example.ui.screens.TrophyCabinetScreen
 import com.example.ui.screens.WheelScreen
+import com.example.domain.model.StrikerDrillType
 import com.example.ui.theme.RoadToProTheme
 
 class MainActivity : ComponentActivity() {
@@ -225,12 +231,21 @@ class MainActivity : ComponentActivity() {
               PlannerScreen(
                 position = save.player.position,
                 age = save.player.age,
-                lockedJobSlots = viewModel.lockedJobSlotsFor(save),
                 plan = viewModel.plannerPlanFor(save),
+                expectedEndEnergy = viewModel.expectedEndEnergyFor(save),
+                activeJob = viewModel.activeJobFor(save),
+                restBonus = com.example.domain.logic.ShopEngine.restDayEnergyBonus(save),
                 isProMode = save.proCareer != null,
-                onSlotChanged = viewModel::onPlanSlotChanged,
-                onGroupIntensityChanged = viewModel::onPlanGroupIntensityChanged,
-                onSpecialiseChanged = viewModel::onPlanSpecialiseChanged,
+                drillProgress = save.drillProgress,
+                onSetDrillPoints = viewModel::onSetDrillPoints,
+                onSetDrillGroup = viewModel::onSetDrillGroup,
+                onSetRestPoints = viewModel::onSetRestPoints,
+                onSetFriendsAndFamilyPoints = viewModel::onSetFriendsAndFamilyPoints,
+                onSetJobPoints = viewModel::onSetJobPoints,
+                onSetStreetMatchCount = viewModel::onSetStreetMatchCount,
+                onSetInformalChallengeCount = viewModel::onSetInformalChallengeCount,
+                onPlayDrill = viewModel::onPlayDrill,
+                onSkipDrill = viewModel::onSkipDrill,
                 onBack = viewModel::onReturnToCareer,
               )
             } else {
@@ -488,6 +503,85 @@ class MainActivity : ComponentActivity() {
                 trophies = save.trophies,
                 onBack = viewModel::onReturnToCareer,
               )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.FINISHING_DRILL -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              FinishingDrillScreen(
+                level = uiState.activeDrillLevel,
+                attributes = save.player.attributes,
+                highestUnlockedLevel = save.drillProgress.unlockedLevelFor(StrikerDrillType.FINISHING),
+                onFinished = viewModel::onFinishFinishingDrill,
+                onSkip = viewModel::onSkipActiveFinishingDrill,
+                onBack = viewModel::onExitFinishingDrill,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.STRIKER_DRILL -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              val drillType = uiState.activeDrillType
+              val unlocked = save.drillProgress.unlockedLevelFor(drillType)
+              when (drillType) {
+                StrikerDrillType.AERIAL ->
+                  AerialDrillScreen(
+                    level = uiState.activeDrillLevel,
+                    attributes = save.player.attributes,
+                    highestUnlockedLevel = unlocked,
+                    onFinished = viewModel::onFinishActiveDrill,
+                    onSkip = viewModel::onSkipActiveDrill,
+                    onBack = viewModel::onExitFinishingDrill,
+                  )
+                StrikerDrillType.FIRST_TOUCH ->
+                  FirstTouchDrillScreen(
+                    level = uiState.activeDrillLevel,
+                    attributes = save.player.attributes,
+                    highestUnlockedLevel = unlocked,
+                    onFinished = viewModel::onFinishActiveDrill,
+                    onSkip = viewModel::onSkipActiveDrill,
+                    onBack = viewModel::onExitFinishingDrill,
+                  )
+                StrikerDrillType.CONES ->
+                  ConesDrillScreen(
+                    level = uiState.activeDrillLevel,
+                    attributes = save.player.attributes,
+                    highestUnlockedLevel = unlocked,
+                    onFinished = viewModel::onFinishActiveDrill,
+                    onSkip = viewModel::onSkipActiveDrill,
+                    onBack = viewModel::onExitFinishingDrill,
+                  )
+                StrikerDrillType.SPRINTS ->
+                  SprintsDrillScreen(
+                    level = uiState.activeDrillLevel,
+                    attributes = save.player.attributes,
+                    highestUnlockedLevel = unlocked,
+                    onFinished = viewModel::onFinishActiveDrill,
+                    onSkip = viewModel::onSkipActiveDrill,
+                    onBack = viewModel::onExitFinishingDrill,
+                  )
+                StrikerDrillType.FINISHING ->
+                  FinishingDrillScreen(
+                    level = uiState.activeDrillLevel,
+                    attributes = save.player.attributes,
+                    highestUnlockedLevel = unlocked,
+                    onFinished = viewModel::onFinishFinishingDrill,
+                    onSkip = viewModel::onSkipActiveFinishingDrill,
+                    onBack = viewModel::onExitFinishingDrill,
+                  )
+              }
             } else {
               StartScreen(
                 saveStatus = uiState.saveStatus,

@@ -81,6 +81,7 @@ class Stage6MonthCoordinator(
   val stage8Engine: Stage8Engine? = null,
 ) {
   private val skillById: Map<String, SpecialSkill> = specialSkills.associateBy { it.id }
+  val skillByIdPublic: Map<String, SpecialSkill> get() = skillById
   private val jobById: Map<String, JobDefinition> = jobs.associateBy { it.id }
 
   fun getJob(id: String?): JobDefinition? = id?.let { jobById[it] }
@@ -160,8 +161,8 @@ class Stage6MonthCoordinator(
     if (player.injuries.any { it.daysRemaining > 0 }) {
       return TournamentEligibility(false, false, "Cannot enter while injured.")
     }
-    if (player.age < SCHOOL_END_AGE && save.tournamentsBlockedBySchool) {
-      return TournamentEligibility(false, false, "School below 40 blocks tournaments until 45.")
+    if (save.tournamentsBlockedBySchool) {
+      return TournamentEligibility(false, false, "Coach refused: school grades are too low.")
     }
     if (save.activeTournament != null) {
       return TournamentEligibility(false, false, "Finish your current tournament first.")
@@ -562,19 +563,28 @@ class Stage6MonthCoordinator(
       } else {
         val player = afterScenarioCheck.player
         val job = getJob(afterScenarioCheck.activeJobId)
-        val plan = afterScenarioCheck.trainingPlan.sanitizedForPosition(player.position, job?.slots ?: 0, player.age)
+        val plan =
+          afterScenarioCheck.trainingPlan.sanitizedForPosition(
+            position = player.position,
+            hasActiveJob = job != null,
+            age = player.age,
+            isProMode = false,
+          )
         val recoveredEnergy = min(PlayerBounds.MAX_METER, player.energy + MONTHLY_ENERGY_RECOVERY)
         val snapshot =
           MonthSimulator.eligibleKeysFor(player.position.isGoalkeeper)
             .associateWith { key -> player.attributes.valueOf(key)!!.value }
 
-        // Apply start-of-month school (-4 if age < 18) and happiness (-3) decay.
-        val nextSchool =
-          if (player.age < SCHOOL_END_AGE) (player.school - 4).coerceIn(0, 100) else player.school
+        // Happiness decays by -3/month; school is frozen (no grade decay or benching).
         val nextHappiness = (player.happiness - 3).coerceIn(0, 100)
-        val skippedTraining = plan.slots.all { it.type == SlotActivityType.REST }
+        val skippedTraining =
+          plan.drill1Points == 0 &&
+            plan.drill2Points == 0 &&
+            plan.streetMatchPoints == 0 &&
+            plan.informalChallengePoints == 0 &&
+            plan.jobPoints == 0
 
-        // Stage 7: Apply 4 free Normal academy training slots (zero energy / zero injury cost).
+        // Stage 7: Automatic free academy training sessions (zero energy / zero injury cost).
         val club = stage7Engine?.getClub(save)
         var attrsAfterAcademy = player.attributes
         val initialExecuted = mutableMapOf<AttributeGroup, Int>()
@@ -600,7 +610,7 @@ class Stage6MonthCoordinator(
                   groupSlotNumber = slotNum,
                   hasSkillBoost = key in boosted,
                   energyBand = EnergyBand.GREEN,
-                  specialisedGroup = plan.specialisedGroup,
+                  specialisedGroup = null,
                 ) * happinessMult
               attrsAfterAcademy = attrsAfterAcademy.withAttribute(key, MonthSimulator.applyPositiveProgress(cur, gain))
             }
@@ -611,7 +621,7 @@ class Stage6MonthCoordinator(
           ActiveMonthRun(
             startDate = player.gameDate,
             monthLabel = GameCalendar.formatMonthYear(player.gameDate),
-            orderedSlots = interleavePlanSlots(plan.slots),
+            orderedSlots = emptyList(),
             nextSlotIndex = 0,
             startEnergyAfterRecovery = recoveredEnergy,
             executedTrainingSlots = initialExecuted,
@@ -623,6 +633,9 @@ class Stage6MonthCoordinator(
             moneyBefore = player.money,
             leagueMatchesRemaining = if (club != null) LEAGUE_MATCHES_PER_MONTH else 0,
             skippedTrainingAllRest = skippedTraining,
+            effortPassiveApplied = false,
+            streetMatchesRemaining = plan.streetMatchesCount,
+            challengesRemaining = plan.informalChallengesCount,
           )
         afterScenarioCheck.copy(
           schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
@@ -631,7 +644,6 @@ class Stage6MonthCoordinator(
             player.copy(
               attributes = attrsAfterAcademy,
               energy = recoveredEnergy,
-              school = SchoolRules.next(player.school, nextSchool),
               happiness = nextHappiness,
             ),
           trainingPlan = plan,
@@ -650,9 +662,107 @@ class Stage6MonthCoordinator(
     while (true) {
       val run = currentSave.activeMonthRun ?: return currentSave
       if (run.pendingChallenge != null || run.pendingMatch != null) return currentSave
-      if (run.nextSlotIndex >= run.orderedSlots.size) {
-        val club = stage7Engine?.getClub(currentSave)
-        val player = currentSave.player
+
+      // Step 1: Execute passive effort items (Drills, Rest, Job, Friends & family) once.
+      if (!run.effortPassiveApplied) {
+        currentSave = applyMonthlyPassiveEffort(currentSave, run, savedAtIso)
+        continue
+      }
+
+      val player = currentSave.player
+      val isInjuredNow = player.injuries.any { it.daysRemaining > 0 }
+
+      // Step 2: Play queued Street matches (skipped if injured mid-month).
+      if (run.streetMatchesRemaining > 0 && !isInjuredNow) {
+        val energyAfterCost = (player.energy - EffortPlannerEngine.STREET_MATCH_ENERGY_COST).coerceIn(0, 100)
+        val matchSeed = run.seed xor ((run.stepCounter + 1L) * 0x94D049BB133111EBUL.toLong())
+        val match =
+          matchEngine.startMatch(
+            matchId = "street_${run.matchesPlayed}_${run.stepCounter}",
+            player = player,
+            form = currentSave.currentForm,
+            context = MatchContextType.STREET_MATCH,
+            title = "Street match",
+            isFinal = false,
+            dayMode = null,
+            seed = matchSeed,
+            scenarioSuccessModifier = currentSave.nextMatchSuccessMod,
+            competitionName = "Street match",
+            bootsSuccessModifier = ShopEngine.bestBootsBonus(currentSave),
+          )
+        val pausedSave =
+          currentSave.copy(
+            savedAtIso = savedAtIso,
+            player = player.copy(energy = energyAfterCost),
+            nextMatchSuccessMod = 0,
+            activeMonthRun =
+              run.copy(
+                stepCounter = run.stepCounter + 1,
+                pendingMatch = match,
+                streetMatchesRemaining = run.streetMatchesRemaining - 1,
+              ),
+          )
+        return if (match.finished) acknowledgePendingMatchAndContinue(pausedSave, savedAtIso) else pausedSave
+      }
+
+      // Step 3: Play queued Informal challenges (skipped if injured mid-month).
+      if (run.challengesRemaining > 0 && !isInjuredNow) {
+        val stepRng = Random(run.seed xor ((run.stepCounter + 1L) * 0xBF58476D1CE4E5B9UL.toLong()))
+        val keys = MonthSimulator.eligibleKeysFor(player.position.isGoalkeeper)
+        val attrKey = keys[stepRng.nextInt(keys.size)]
+        val attrValue = player.attributes.valueOf(attrKey)!!.value
+        val target = 3.0 + (player.age - 12) * 1.2
+        val chance = (50.0 + 4.0 * (attrValue - target)).roundToInt().coerceIn(5, 95)
+        val succeeded = stepRng.nextInt(100) < chance
+        val happinessMult = if (player.happiness < 40) 0.8 else 1.0
+        val gain = (if (succeeded) 0.08 else 0.02) * happinessMult
+        val repGain = if (succeeded) 1 else 0
+
+        val energyBand = EnergyBand.fromEnergy(player.energy)
+        val hasIronJoints = hasSkillEffect(player, MonthSimulator.EFFECT_FEWER_INJURIES)
+        val hasQuickHealer = hasSkillEffect(player, MonthSimulator.EFFECT_SHORTER_INJURIES)
+        val injChance =
+          MonthSimulator.computeInjuryChance(
+            TrainingIntensity.LIGHT.baseInjuryChance,
+            energyBand,
+            hasIronJoints,
+          )
+        var inj: Injury? = null
+        var majorLoss: AttributeKey? = null
+        if (stepRng.nextDouble() < injChance) {
+          inj = rollInjury(hasQuickHealer, stepRng)
+          if (inj.severity == InjurySeverity.MAJOR) {
+            val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (player.attributes.valueOf(it)?.value ?: 1) > 1 }
+            if (eligible.isNotEmpty()) majorLoss = eligible[stepRng.nextInt(eligible.size)]
+          }
+        }
+
+        val challenge =
+          ActiveChallengeState(
+            challengeId = "chal_${run.challengesPlayed}_${stepRng.nextInt(1000, 9999)}",
+            attribute = attrKey,
+            attributeValue = attrValue,
+            successChancePercent = chance,
+            succeeded = succeeded,
+            progressGain = gain,
+            reputationGain = repGain,
+            energyCost = EffortPlannerEngine.CHALLENGE_ENERGY_COST,
+            injuryTriggered = inj,
+            majorLossAttribute = majorLoss,
+          )
+        return currentSave.copy(
+          savedAtIso = savedAtIso,
+          activeMonthRun =
+            run.copy(
+              stepCounter = run.stepCounter + 1,
+              pendingChallenge = challenge,
+              challengesRemaining = run.challengesRemaining - 1,
+            ),
+        )
+      }
+
+      // Step 4: Play League matches (if in club) or finalize.
+      val club = stage7Engine?.getClub(currentSave)
         if (
           run.leagueMatchesRemaining > 0 &&
           stage7Engine != null &&
@@ -694,9 +804,8 @@ class Stage6MonthCoordinator(
             LeagueSelectionOutcome.CAMEO,
             LeagueSelectionOutcome.START -> {
               val isCameo = outcome == LeagueSelectionOutcome.CAMEO
-              val cameoMoments = if (isCameo) leagueRng.nextInt(1, 3) else null
               val energyAfter = (player.energy - LEAGUE_MATCH_ENERGY_COST).coerceIn(0, 100)
-              val label = if (isCameo) "League Match $matchNum (Cameo)" else "League Match $matchNum"
+              val label = if (isCameo) "League Match $matchNum (Sub)" else "League Match $matchNum"
               val opponentClubName = stage7Engine.pickOpponentClubName(club, leagueRng)
               val match =
                 matchEngine.startMatch(
@@ -708,7 +817,10 @@ class Stage6MonthCoordinator(
                   isFinal = false,
                   dayMode = null,
                   seed = leagueRng.nextLong(),
-                  cameoMaxMoments = cameoMoments,
+                  isStarter = !isCameo,
+                  ageGroup = currentSave.effectivePlayingAgeGroup,
+                  coachTrust = currentSave.coachTrust,
+                  baseEnergyCost = LEAGUE_MATCH_ENERGY_COST,
                   scenarioSuccessModifier = currentSave.nextMatchSuccessMod,
                   competitionName = "Academy League",
                   teamName = club.name,
@@ -733,272 +845,137 @@ class Stage6MonthCoordinator(
             }
           }
         }
-        return finalizeMonthRun(currentSave, savedAtIso)
+
+      return finalizeMonthRun(currentSave, savedAtIso)
+    }
+  }
+
+  private fun applyMonthlyPassiveEffort(
+    save: SaveGame,
+    run: ActiveMonthRun,
+    savedAtIso: String,
+  ): SaveGame {
+    var currentSave = save
+    var player = currentSave.player
+    val job = getJob(currentSave.activeJobId)
+    val plan =
+      currentSave.trainingPlan.sanitizedForPosition(
+        position = player.position,
+        hasActiveJob = job != null,
+        age = player.age,
+        isProMode = false,
+      )
+    val restRestorePerPoint = com.example.domain.model.EFFORT_REST_ENERGY_RESTORE + ShopEngine.restDayEnergyBonus(currentSave)
+    val stepRng = Random(run.seed xor 0x9B05688C2B3E6C1FUL.toLong())
+    val ownedSkills = player.specialSkills.mapNotNull { skillById[it] }
+    val hasIronJoints = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_FEWER_INJURIES }
+    val hasQuickHealer = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_SHORTER_INJURIES }
+
+    var energy = player.energy
+    var happiness = player.happiness
+    var attrs = player.attributes
+    var injuries = player.injuries
+    val newInjuries = run.newInjuries.toMutableList()
+    val recoveredNames = run.recoveredInjuryNames.toMutableList()
+    var hadInjured = run.hadAnyInjuredDays || injuries.any { it.daysRemaining > 0 }
+    var majorLoss = run.majorInjuryLossAttribute
+    val executedMap = run.executedTrainingSlots.toMutableMap()
+
+    if (injuries.any { it.daysRemaining > 0 }) {
+      hadInjured = true
+      energy = (energy + plan.restPoints * restRestorePerPoint).coerceIn(0, 100)
+      happiness = (happiness + (plan.restPoints.coerceAtMost(4) * 2)).coerceIn(0, 100)
+      val remainingInjuries = mutableListOf<Injury>()
+      for (inj in injuries) {
+        val rem = inj.daysRemaining - MONTH_DURATION_DAYS
+        if (rem <= 0) recoveredNames.add(inj.name)
+        else remainingInjuries.add(inj.copy(daysRemaining = rem))
       }
-
-      val player = currentSave.player
-      val slot = run.orderedSlots[run.nextSlotIndex]
-      val stepRng = Random(run.seed xor ((run.stepCounter + 1L) * 0xBF58476D1CE4E5B9UL.toLong()))
-
-      // If injured, this slot counts as Rest and reduces active injuries by 30/16 days.
-      if (player.injuries.any { it.daysRemaining > 0 }) {
-        val nextEnergy = (player.energy + REST_ENERGY_RESTORE).coerceIn(0, 100)
-        val nextHappiness = (player.happiness + 2).coerceIn(0, 100)
-        val updatedInjuries = mutableListOf<Injury>()
-        val recovered = run.recoveredInjuryNames.toMutableList()
-        for (inj in player.injuries) {
-          val remaining = inj.daysRemaining - DAYS_PER_SLOT
-          if (remaining <= MonthSimulator.EPSILON) {
-            recovered.add(inj.name)
-          } else {
-            updatedInjuries.add(inj.copy(daysRemaining = ceil(remaining - MonthSimulator.EPSILON).toInt().coerceAtLeast(1)))
+      injuries = remainingInjuries
+    } else {
+      val placeTier = player.academyTier ?: AcademyTier.NONE
+      fun runDrillStep(slotIdx: Int, pts: Int, chosenGroup: AttributeGroup?) {
+        if (pts <= 0 || injuries.any { it.daysRemaining > 0 }) return
+        val preEnergy = energy
+        val band = EnergyBand.fromEnergy(preEnergy)
+        if (!StrikerDrillEngine.isEligible(player.position)) {
+          val group = chosenGroup ?: EffortPlannerEngine.defaultDrillGroupFor(player.position, slotIdx)
+          attrs =
+            EffortPlannerEngine.applyNonStrikerDrill(
+              attributes = attrs,
+              group = group,
+              points = pts,
+              placeTier = placeTier,
+              hiddenGrowthRate = player.hiddenGrowthRate,
+              energyBand = band,
+              happiness = happiness,
+              save = currentSave,
+              skillById = skillById,
+            )
+          executedMap[group] = (executedMap[group] ?: 0) + 1
+        } else {
+          val stSlot = currentSave.drillProgress.normalizedSlots()[slotIdx]
+          for (grp in StrikerDrillEngine.trainedGroupsForSlot(stSlot)) {
+            executedMap[grp] = (executedMap[grp] ?: 0) + 1
           }
         }
-        currentSave =
-          currentSave.copy(
-            savedAtIso = savedAtIso,
-            player = player.copy(energy = nextEnergy, happiness = nextHappiness, injuries = updatedInjuries),
-            activeMonthRun =
-              run.copy(
-                nextSlotIndex = run.nextSlotIndex + 1,
-                stepCounter = run.stepCounter + 1,
-                hadAnyInjuredDays = true,
-                recoveredInjuryNames = recovered,
-              ),
-          )
-        continue
-      }
-
-      when (slot.type) {
-        SlotActivityType.REST -> {
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  energy = (player.energy + REST_ENERGY_RESTORE).coerceIn(0, 100),
-                  happiness = (player.happiness + 2).coerceIn(0, 100),
-                ),
-              activeMonthRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),
-            )
-        }
-        SlotActivityType.STUDY -> {
-          val hasFastLearner = hasSkillEffect(player, EFFECT_FAST_LEARNER)
-          val add = if (player.age < SCHOOL_END_AGE) (if (hasFastLearner) 4.5 else 3.0) else 0.0
-          val totalSchool = player.school + currentSave.schoolFractionCarry + add
-          val wholeSchool = floor(totalSchool).toInt().coerceIn(0, 100)
-          val newCarry = if (wholeSchool >= 100) 0.0 else (totalSchool - wholeSchool)
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  energy = (player.energy - 2).coerceIn(0, 100),
-                  school = SchoolRules.next(player.school, wholeSchool),
-                ),
-              schoolFractionCarry = newCarry,
-              activeMonthRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),
-            )
-        }
-        SlotActivityType.FRIENDS -> {
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  energy = (player.energy - 2).coerceIn(0, 100),
-                  happiness = (player.happiness + 6).coerceIn(0, 100),
-                ),
-              activeMonthRun =
-                run.copy(
-                  nextSlotIndex = run.nextSlotIndex + 1,
-                  stepCounter = run.stepCounter + 1,
-                  monthFriendsSlots = run.monthFriendsSlots + 1,
-                ),
-            )
-        }
-        SlotActivityType.SPEND_TIME -> {
-          val targetId = slot.targetPersonId
-          val nextSpent =
-            if (targetId != null) run.monthSpentTimeIds + targetId
-            else run.monthSpentTimeIds
-          currentSave =
-            RelationshipsEngine.applySpendTime(
-              currentSave.copy(
-                savedAtIso = savedAtIso,
-                player = player.copy(energy = (player.energy - SPEND_TIME_ENERGY_COST).coerceIn(0, 100)),
-                activeMonthRun =
-                  run.copy(
-                    nextSlotIndex = run.nextSlotIndex + 1,
-                    stepCounter = run.stepCounter + 1,
-                    monthSpentTimeIds = nextSpent,
-                  ),
-              ),
-              targetPersonId = targetId,
-            )
-        }
-        SlotActivityType.JOB -> {
-          val job = getJob(currentSave.activeJobId)
-          val energyCost = job?.energyPerSlot ?: 0
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player = player.copy(energy = (player.energy - energyCost).coerceIn(0, 100)),
-              activeMonthRun = run.copy(nextSlotIndex = run.nextSlotIndex + 1, stepCounter = run.stepCounter + 1),
-            )
-        }
-        SlotActivityType.TRAIN -> {
-          val group = slot.group!!
-          val intensity = currentSave.trainingPlan.intensityFor(group)
-          val energyBand = EnergyBand.fromEnergy(player.energy)
-          val prevCount = run.executedTrainingSlots[group] ?: 0
-          val slotNumber = prevCount + 1
-          val ownedSkills = player.specialSkills.mapNotNull { skillById[it] }
-          val boosted = ownedSkills.flatMapTo(mutableSetOf()) { it.bonuses.keys }
-          val hasIronJoints = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_FEWER_INJURIES }
-          val hasQuickHealer = ownedSkills.any { it.effectId == MonthSimulator.EFFECT_SHORTER_INJURIES }
-          val happinessMult = if (player.happiness < 40) 0.8 else 1.0
-          val placeTier = player.academyTier ?: AcademyTier.NONE
-
-          var updatedAttrs = player.attributes
-          for (key in AttributeKey.entries.filter { it.group == group }) {
-            val cur = updatedAttrs.valueOf(key) ?: continue
-            val gain =
-              MonthSimulator.computeSlotGain(
-                currentValue = cur.value,
-                group = group,
-                intensityMultiplier = intensity.gainMultiplier,
-                placeTier = placeTier,
-                hiddenGrowthRate = player.hiddenGrowthRate,
-                randomFactor = stepRng.nextDouble() * 0.4 + 0.8,
-                groupSlotNumber = slotNumber,
-                hasSkillBoost = key in boosted,
-                energyBand = energyBand,
-                specialisedGroup = currentSave.trainingPlan.specialisedGroup,
-              ) * happinessMult
-            updatedAttrs = updatedAttrs.withAttribute(key, MonthSimulator.applyPositiveProgress(cur, gain))
-          }
-
-          var injuries = player.injuries
-          val newInjuries = run.newInjuries.toMutableList()
-          var hadInjured = run.hadAnyInjuredDays
-          var majorLoss = run.majorInjuryLossAttribute
-          val injuryChance = MonthSimulator.computeInjuryChance(intensity.baseInjuryChance, energyBand, hasIronJoints)
-          if (stepRng.nextDouble() < injuryChance) {
-            val injury = rollInjury(hasQuickHealer, stepRng)
-            injuries = injuries + injury
-            newInjuries.add(injury)
-            hadInjured = true
-            if (injury.severity == InjurySeverity.MAJOR) {
-              val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (updatedAttrs.valueOf(it)?.value ?: 1) > 1 }
-              if (eligible.isNotEmpty()) {
-                val chosen = eligible[stepRng.nextInt(eligible.size)]
-                majorLoss = chosen
-                val c = updatedAttrs.valueOf(chosen)!!
-                updatedAttrs = updatedAttrs.withAttribute(chosen, AttributeValue(c.value - 1, c.progress))
-              }
+        val injChance = EffortPlannerEngine.drillInjuryChance(pts, preEnergy, hasIronJoints)
+        if (stepRng.nextDouble() < injChance) {
+          val injury = rollInjury(hasQuickHealer, stepRng)
+          injuries = injuries + injury
+          newInjuries.add(injury)
+          hadInjured = true
+          if (injury.severity == InjurySeverity.MAJOR) {
+            val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (attrs.valueOf(it)?.value ?: 1) > 1 }
+            if (eligible.isNotEmpty()) {
+              val chosen = eligible[stepRng.nextInt(eligible.size)]
+              majorLoss = chosen
+              val c = attrs.valueOf(chosen)!!
+              attrs = attrs.withAttribute(chosen, AttributeValue(c.value - 1, c.progress))
             }
           }
-
-          val executedMap = run.executedTrainingSlots.toMutableMap()
-          executedMap[group] = slotNumber
-
-          currentSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player =
-                player.copy(
-                  attributes = updatedAttrs,
-                  energy = (player.energy - intensity.energyCost).coerceIn(0, 100),
-                  injuries = injuries,
-                ),
-              activeMonthRun =
-                run.copy(
-                  nextSlotIndex = run.nextSlotIndex + 1,
-                  stepCounter = run.stepCounter + 1,
-                  executedTrainingSlots = executedMap,
-                  hadAnyInjuredDays = hadInjured,
-                  newInjuries = newInjuries,
-                  majorInjuryLossAttribute = majorLoss,
-                ),
-            )
         }
-        SlotActivityType.INFORMAL_CHALLENGE -> {
-          val keys = MonthSimulator.eligibleKeysFor(player.position.isGoalkeeper)
-          val attrKey = keys[stepRng.nextInt(keys.size)]
-          val attrValue = player.attributes.valueOf(attrKey)!!.value
-          val target = 3.0 + (player.age - 12) * 1.2
-          val chance = (50.0 + 4.0 * (attrValue - target)).roundToInt().coerceIn(5, 95)
-          val succeeded = stepRng.nextInt(100) < chance
-          val happinessMult = if (player.happiness < 40) 0.8 else 1.0
-          val gain = (if (succeeded) 0.08 else 0.02) * happinessMult
-          val repGain = if (succeeded) 1 else 0
+        energy = (energy - pts * com.example.domain.model.EFFORT_DRILL_ENERGY_COST).coerceIn(0, 100)
+      }
 
-          val energyBand = EnergyBand.fromEnergy(player.energy)
-          val hasIronJoints = hasSkillEffect(player, MonthSimulator.EFFECT_FEWER_INJURIES)
-          val hasQuickHealer = hasSkillEffect(player, MonthSimulator.EFFECT_SHORTER_INJURIES)
-          val injChance =
-            MonthSimulator.computeInjuryChance(
-              TrainingIntensity.LIGHT.baseInjuryChance,
-              energyBand,
-              hasIronJoints,
-            )
-          var inj: Injury? = null
-          var majorLoss: AttributeKey? = null
-          if (stepRng.nextDouble() < injChance) {
-            inj = rollInjury(hasQuickHealer, stepRng)
-            if (inj.severity == InjurySeverity.MAJOR) {
-              val eligible = MonthSimulator.PHYSICAL_ATTRIBUTES.filter { (player.attributes.valueOf(it)?.value ?: 1) > 1 }
-              if (eligible.isNotEmpty()) majorLoss = eligible[stepRng.nextInt(eligible.size)]
-            }
-          }
+      val firstRest = (plan.restPoints + 1) / 2
+      val secondRest = plan.restPoints - firstRest
+      runDrillStep(0, plan.drill1Points, plan.drill1Group)
+      energy = (energy + firstRest * restRestorePerPoint).coerceIn(0, 100)
+      runDrillStep(1, plan.drill2Points, plan.drill2Group)
+      energy = (energy + secondRest * restRestorePerPoint).coerceIn(0, 100)
 
-          val challenge =
-            ActiveChallengeState(
-              challengeId = "chal_${run.nextSlotIndex}_${stepRng.nextInt(1000, 9999)}",
-              attribute = attrKey,
-              attributeValue = attrValue,
-              successChancePercent = chance,
-              succeeded = succeeded,
-              progressGain = gain,
-              reputationGain = repGain,
-              energyCost = 6,
-              injuryTriggered = inj,
-              majorLossAttribute = majorLoss,
-            )
-          return currentSave.copy(
-            savedAtIso = savedAtIso,
-            activeMonthRun = run.copy(stepCounter = run.stepCounter + 1, pendingChallenge = challenge),
-          )
-        }
-        SlotActivityType.STREET_MATCH -> {
-          val energyBefore = player.energy
-          val energyAfterCost = (energyBefore - 10).coerceIn(0, 100)
-          val matchSeed = run.seed xor ((run.stepCounter + 1L) * 0x94D049BB133111EBUL.toLong())
-          val match =
-            matchEngine.startMatch(
-              matchId = "street_${run.nextSlotIndex}_${run.stepCounter}",
-              player = player,
-              form = currentSave.currentForm,
-              context = MatchContextType.STREET_MATCH,
-              title = "Street match",
-              isFinal = false,
-              dayMode = null,
-              seed = matchSeed,
-              scenarioSuccessModifier = currentSave.nextMatchSuccessMod,
-              competitionName = "Street match",
-            )
-          val pausedSave =
-            currentSave.copy(
-              savedAtIso = savedAtIso,
-              player = player.copy(energy = energyAfterCost),
-              nextMatchSuccessMod = 0,
-              activeMonthRun = run.copy(stepCounter = run.stepCounter + 1, pendingMatch = match),
-            )
-          return if (match.finished) acknowledgePendingMatchAndContinue(pausedSave, savedAtIso) else pausedSave
-        }
+      if (job != null && player.age >= JOB_MIN_AGE && plan.jobPoints > 0) {
+        energy = (energy - job.energyPerSlot * plan.jobPoints).coerceIn(0, 100)
       }
     }
+
+    if (plan.friendsAndFamilyPoints > 0) {
+      happiness = (happiness + plan.friendsAndFamilyPoints * com.example.domain.model.EFFORT_FRIENDS_HAPPINESS_PER_POINT)
+        .coerceIn(0, 100)
+    }
+
+    currentSave =
+      currentSave.copy(
+        savedAtIso = savedAtIso,
+        player = player.copy(attributes = attrs, energy = energy, happiness = happiness, injuries = injuries),
+        activeMonthRun =
+          run.copy(
+            effortPassiveApplied = true,
+            executedTrainingSlots = executedMap,
+            hadAnyInjuredDays = hadInjured,
+            newInjuries = newInjuries,
+            recoveredInjuryNames = recoveredNames,
+            majorInjuryLossAttribute = majorLoss,
+            monthRestSlots = run.monthRestSlots + plan.restPoints + if (plan.friendsAndFamilyPoints > 0) 1 else 0,
+            monthFriendsSlots = run.monthFriendsSlots + plan.friendsAndFamilyPoints,
+          ),
+      )
+
+    if (plan.friendsAndFamilyPoints > 0) {
+      currentSave = RelationshipsEngine.applyFriendsAndFamilyEffort(currentSave, plan.friendsAndFamilyPoints)
+    }
+    return currentSave
   }
 
   fun acknowledgePendingChallengeAndContinue(
@@ -1278,48 +1255,36 @@ class Stage6MonthCoordinator(
       }
     }
 
-    // Monthly allowance & job pay + Kids' coach leadership gain.
+    // Monthly allowance & job pay (monthlyPay * points / 3) + Kids' coach leadership gain.
     val allowance = allowanceFor(player.familyWealth)
+    val isProCheck = save.signedProContract != null || save.proCareer != null
     val job = getJob(save.activeJobId)
-    val jobPay = job?.monthlyPay ?: 0L
-    if (job != null && job.monthlyLeadershipGain > 0.0) {
+    val planClean =
+      save.trainingPlan.sanitizedForPosition(
+        position = player.position,
+        hasActiveJob = job != null,
+        age = player.age,
+        isProMode = isProCheck,
+      )
+    val jobPay =
+      if (!isProCheck && job != null && player.age >= JOB_MIN_AGE) {
+        (job.monthlyPay * planClean.jobPoints) / 3L
+      } else {
+        0L
+      }
+    if (!isProCheck && job != null && player.age >= JOB_MIN_AGE && job.monthlyLeadershipGain > 0.0 && planClean.jobPoints > 0) {
       val happinessMult = if (player.happiness < 40) 0.8 else 1.0
       val cur = attrs.valueOf(AttributeKey.LEADERSHIP)!!
-      attrs = attrs.withAttribute(AttributeKey.LEADERSHIP, MonthSimulator.applyPositiveProgress(cur, job.monthlyLeadershipGain * happinessMult))
+      val leadGain = job.monthlyLeadershipGain * (planClean.jobPoints.toDouble() / 3.0) * happinessMult
+      attrs = attrs.withAttribute(AttributeKey.LEADERSHIP, MonthSimulator.applyPositiveProgress(cur, leadGain))
     }
     val nextMoney = (player.money + allowance + jobPay).coerceAtLeast(0L)
 
-    // School report cards (June & November) & tournament block hysteresis (< 40 blocks until >= 45).
+    // School is frozen (no grade changes or benching).
     val monthNumber = startDate.split('-')[1].toInt()
     val inSchool = player.age < SCHOOL_END_AGE
-    val nextBlocked =
-      if (!inSchool) {
-        false
-      } else if (player.school < 40) {
-        true
-      } else if (save.tournamentsBlockedBySchool && player.school >= 45) {
-        false
-      } else {
-        save.tournamentsBlockedBySchool
-      }
-    val reportCard =
-      if (inSchool && (monthNumber == 6 || monthNumber == 11)) {
-        val band =
-          when {
-            player.school >= 70 -> "Good"
-            player.school >= 40 -> "Passing"
-            else -> "Struggling"
-          }
-        val mName = if (monthNumber == 6) "June" else "November"
-        ReportCardSummary(
-          monthName = mName,
-          score = player.school,
-          band = band,
-          tournamentsBlocked = nextBlocked,
-        )
-      } else {
-        null
-      }
+    val nextBlocked = false
+    val reportCard: ReportCardSummary? = null
 
     // Form 90-day inactivity reset.
     val totalMatchesThisMonth = matchesPlayed + leagueMatchesPlayed
@@ -1327,6 +1292,17 @@ class Stage6MonthCoordinator(
       if (totalMatchesThisMonth > 0) 0 else save.daysSinceLastMatch + MONTH_DURATION_DAYS
     val nextRecentRatings =
       if (nextDaysSinceMatch >= FORM_DECAY_DAYS) emptyList() else save.recentMatchRatings
+
+    // Apply completed striker drills (scaled by drill1Points / drill2Points; 0 pts -> no gain).
+    val drillResult =
+      StrikerDrillEngine.applyMonthlyDrills(
+        position = player.position,
+        attributes = attrs,
+        progress = save.drillProgress,
+        drill1Points = planClean.drill1Points,
+        drill2Points = planClean.drill2Points,
+      )
+    attrs = drillResult.updatedAttributes
 
     // Whole-point attribute changes vs start-of-month snapshot.
     val changes = mutableListOf<AttributeChange>()
@@ -1372,6 +1348,7 @@ class Stage6MonthCoordinator(
         jobOffers = if (isPro) emptyList() else rollJobOffers(player, rng),
         offersInitializedForDate = advance.nextIsoDate,
         activeMonthRun = null,
+        drillProgress = drillResult.clearedProgress,
       )
 
     val lifecycleNotices =
@@ -1390,6 +1367,8 @@ class Stage6MonthCoordinator(
             friendsSlots = monthFriendsSlots,
             bigSuccesses = monthBigSuccesses,
             rng = rng,
+            restSlots = monthRestSlots,
+            spentTimeIds = monthSpentTimeIds.toSet(),
           )
         endSave = stage7Engine.ensureMonthlyOpportunities(afterLifecycle, savedAtIso, rng)
         notices
@@ -1441,13 +1420,15 @@ class Stage6MonthCoordinator(
         stage7Notices = scoutEventsThisMonth + lifecycleNotices,
         tally = monthTally,
         season = seasonRecord,
+        drillSummaries = drillResult.summaries,
       )
 
     val sanitizedPlan =
       save.trainingPlan.sanitizedForPosition(
         position = endSave.player.position,
-        lockedJobSlots = job?.slots ?: 0,
+        hasActiveJob = job != null,
         age = nextAge,
+        isProMode = isPro,
       )
 
     return endSave.copy(
@@ -1479,7 +1460,7 @@ class Stage6MonthCoordinator(
         attrs = attrs.withAttribute(key, AttributeValue(c.value - 1, c.progress))
       }
     }
-    val nextEnergy = (player.energy - match.extraEnergyCost).coerceIn(0, 100)
+    val nextEnergy = (player.energy - match.extraEnergyCost + match.energyRefund).coerceIn(0, 100)
     return player.copy(attributes = attrs, injuries = injuries, energy = nextEnergy)
   }
 

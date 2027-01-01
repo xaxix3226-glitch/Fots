@@ -27,6 +27,7 @@ import com.example.domain.model.Injury
 import com.example.domain.model.InjurySeverity
 import com.example.domain.model.MatchPhase
 import com.example.domain.model.MentalityAttributes
+import com.example.domain.model.MonthlyPlan
 import com.example.domain.model.PassingAndSetPiecesAttributes
 import com.example.domain.model.PlanSlot
 import com.example.domain.model.Player
@@ -243,14 +244,10 @@ class Prompt13Test {
       )
     }
 
-    // Wait: REST adds +2 happiness per slot; isolate -0.75/wk carry with all 4 TRAIN LIGHT slots (happiness delta = 0).
+    // Wait: isolate -0.75/wk happiness carry with drill1Points=1, rest=0, friends=0 (happiness delta = 0).
     save =
       save.copy(
-        proCareer =
-          save.proCareer!!.copy(
-            weeklySlots = List(4) { PlanSlot.train(AttributeGroup.ATTACKING) },
-            groupIntensities = AttributeGroup.entries.associateWith { com.example.domain.model.TrainingIntensity.LIGHT },
-          ),
+        trainingPlan = MonthlyPlan(drill1Points = 1),
       )
 
     // Play 4 weekly turns through August -> should sum to 4x 2,000 = 8,000 wage and -3 whole happiness (-0.75 * 4).
@@ -260,8 +257,8 @@ class Prompt13Test {
       val match = weekPro.activeWeekRun?.pendingMatch
       if (match != null) {
         if (week == 1) {
-          // 75 + 25 recovery = 100, - 4*3 LIGHT train = 88, - 14 pro match = 74
-          assertEquals(74, save.player.energy)
+          // 75 + 25 recovery = 100, - 8 drill1 - 11 auto team train - 14 pro match = 67
+          assertEquals(67, save.player.energy)
         }
         val finished = engine.matchEngine.simRest(save.player, match, save.currentForm)
         save =
@@ -281,14 +278,14 @@ class Prompt13Test {
     assertEquals("2032-09-01", save.player.gameDate)
     assertEquals(1, save.proCareer!!.currentWeek)
 
-    // Test June off-season turn: 16 slots (4x), +50 recovery, full 8,000 wage, no match.
+    // Test June off-season turn: 15 rest points, +50 recovery, full 8,000 wage, no match.
     val juneSave =
       save.copy(
         player = save.player.copy(gameDate = "2033-06-01", energy = 40, money = 0L),
+        trainingPlan = MonthlyPlan(restPoints = 15),
         proCareer =
           save.proCareer!!.copy(
             currentWeek = 0,
-            weeklySlots = List(4) { PlanSlot.REST },
           ),
       )
     val afterJune = engine.startOrResumeProTurn(juneSave, "2033-06-01T00:00:00Z", seed = 55L)

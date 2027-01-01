@@ -36,6 +36,7 @@ import com.example.domain.model.JobDefinition
 import com.example.domain.model.MatchMoment
 import com.example.domain.model.MentalityAttributes
 import com.example.domain.model.MonthCommentTemplate
+import com.example.domain.model.MonthlyPlan
 import com.example.domain.model.PassingAndSetPiecesAttributes
 import com.example.domain.model.PlanSlot
 import com.example.domain.model.Player
@@ -441,8 +442,8 @@ class AcademyOverhaulTest {
     val afterSitOut = runWeekToCompletion(lowEnergySave, coord, matchEngine, seed = 21L)
     assertEquals(48, afterSitOut.coachTrust)
     assertEquals("No attacking progress from sit-out week", 0.0, afterSitOut.player.attributes.attacking.shooting.progress, 1e-9)
-    // Start of week 4 has 25 energy + 3 rest own days (+45) + Fri (+15) -> 85 energy (no +50 top-up)
-    assertEquals(85, afterSitOut.player.energy)
+    // Start of week 4 has 25 energy + 4 rest points (+60) + Fri (+20) -> 100 energy (no +50 top-up)
+    assertEquals(100, afterSitOut.player.energy)
 
     // Injured player misses training & match cleanly and heals across week days.
     val injuredSave =
@@ -480,6 +481,7 @@ class AcademyOverhaulTest {
           clubId = club.id,
           activeJobId = job.id,
           coachTrust = 50,
+          trainingPlan = MonthlyPlan(jobPoints = 3, friendsAndFamilyPoints = 4, restPoints = 8),
           academyWeeklyState =
             AcademyWeeklyState(
               currentWeek = 1,

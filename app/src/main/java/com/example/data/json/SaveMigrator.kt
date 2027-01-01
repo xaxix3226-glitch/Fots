@@ -1,7 +1,12 @@
 package com.example.data.json
 
+import com.example.domain.model.AttributeGroup
 import com.example.domain.model.CURRENT_SAVE_SCHEMA_VERSION
+import com.example.domain.model.MonthlyPlan
 import com.example.domain.model.NationHometowns
+import com.example.domain.model.PlanSlot
+import com.example.domain.model.Position
+import com.example.domain.model.SlotActivityType
 import com.squareup.moshi.JsonDataException
 import com.squareup.moshi.JsonEncodingException
 import com.squareup.moshi.JsonReader
@@ -1500,6 +1505,284 @@ internal val MigrationV18ToV19: SaveMigrationStep =
     output.readUtf8()
   }
 
+private data class Migration20Context(
+  val position: Position = Position.ST,
+  val age: Int = 12,
+  val hasActiveJob: Boolean = false,
+  val isProMode: Boolean = false,
+  val legacyMonthlySlots: List<PlanSlot> = emptyList(),
+  val legacyProSlots: List<PlanSlot> = emptyList(),
+  val legacyAcademyOwnSlots: List<PlanSlot> = emptyList(),
+  val alreadyHasEffortFields: Boolean = false,
+)
+
+private fun readPlanSlotObject(r: JsonReader): PlanSlot {
+  var type = SlotActivityType.REST
+  var group: AttributeGroup? = null
+  var targetId: String? = null
+  var targetName: String? = null
+  r.beginObject()
+  while (r.hasNext()) {
+    when (r.nextName()) {
+      "type" -> {
+        val raw = if (r.peek() == JsonReader.Token.STRING) r.nextString() else { r.skipValue(); "REST" }
+        type = runCatching { SlotActivityType.valueOf(raw) }.getOrDefault(SlotActivityType.REST)
+      }
+      "group" -> {
+        if (r.peek() == JsonReader.Token.STRING) {
+          group = runCatching { AttributeGroup.valueOf(r.nextString()) }.getOrNull()
+        } else {
+          r.skipValue()
+        }
+      }
+      "targetPersonId" -> {
+        targetId = if (r.peek() == JsonReader.Token.STRING) r.nextString() else { r.skipValue(); null }
+      }
+      "targetPersonName" -> {
+        targetName = if (r.peek() == JsonReader.Token.STRING) r.nextString() else { r.skipValue(); null }
+      }
+      else -> r.skipValue()
+    }
+  }
+  r.endObject()
+  val resolvedGroup = if (type == SlotActivityType.TRAIN) (group ?: AttributeGroup.ATTACKING) else null
+  return PlanSlot(
+    type = type,
+    group = resolvedGroup,
+    targetPersonId = targetId,
+    targetPersonName = targetName,
+  )
+}
+
+private fun readMigration20Context(rawJson: String): Migration20Context {
+  var position = Position.ST
+  var age = 12
+  var hasActiveJob = false
+  var isProMode = false
+  val monthlySlots = mutableListOf<PlanSlot>()
+  val proSlots = mutableListOf<PlanSlot>()
+  val academyOwnSlots = mutableListOf<PlanSlot>()
+  var alreadyHasEffort = false
+
+  val reader = JsonReader.of(Buffer().writeUtf8(rawJson))
+  reader.use { r ->
+    r.beginObject()
+    while (r.hasNext()) {
+      when (r.nextName()) {
+        "player" -> {
+          if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            r.beginObject()
+            while (r.hasNext()) {
+              when (r.nextName()) {
+                "position" -> {
+                  if (r.peek() == JsonReader.Token.STRING) {
+                    position = runCatching { Position.valueOf(r.nextString()) }.getOrDefault(Position.ST)
+                  } else {
+                    r.skipValue()
+                  }
+                }
+                "age" -> {
+                  age = if (r.peek() == JsonReader.Token.NUMBER) r.nextInt() else { r.skipValue(); 12 }
+                }
+                else -> r.skipValue()
+              }
+            }
+            r.endObject()
+          } else {
+            r.skipValue()
+          }
+        }
+        "activeJobId" -> {
+          hasActiveJob = r.peek() != JsonReader.Token.NULL
+          r.skipValue()
+        }
+        "proCareer" -> {
+          if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            isProMode = true
+            r.beginObject()
+            while (r.hasNext()) {
+              when (r.nextName()) {
+                "weeklySlots" -> {
+                  if (r.peek() == JsonReader.Token.BEGIN_ARRAY) {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                      if (r.peek() == JsonReader.Token.BEGIN_OBJECT) proSlots.add(readPlanSlotObject(r))
+                      else r.skipValue()
+                    }
+                    r.endArray()
+                  } else {
+                    r.skipValue()
+                  }
+                }
+                else -> r.skipValue()
+              }
+            }
+            r.endObject()
+          } else {
+            r.skipValue()
+          }
+        }
+        "academyWeeklyState" -> {
+          if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            r.beginObject()
+            while (r.hasNext()) {
+              when (r.nextName()) {
+                "mondaySlot", "wednesdaySlot", "sundaySlot" -> {
+                  if (r.peek() == JsonReader.Token.BEGIN_OBJECT) academyOwnSlots.add(readPlanSlotObject(r))
+                  else r.skipValue()
+                }
+                else -> r.skipValue()
+              }
+            }
+            r.endObject()
+          } else {
+            r.skipValue()
+          }
+        }
+        "trainingPlan" -> {
+          if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+            r.beginObject()
+            while (r.hasNext()) {
+              when (r.nextName()) {
+                "drill1Points", "restPoints" -> {
+                  alreadyHasEffort = true
+                  r.skipValue()
+                }
+                "slots" -> {
+                  if (r.peek() == JsonReader.Token.BEGIN_ARRAY) {
+                    r.beginArray()
+                    while (r.hasNext()) {
+                      if (r.peek() == JsonReader.Token.BEGIN_OBJECT) monthlySlots.add(readPlanSlotObject(r))
+                      else r.skipValue()
+                    }
+                    r.endArray()
+                  } else {
+                    r.skipValue()
+                  }
+                }
+                else -> r.skipValue()
+              }
+            }
+            r.endObject()
+          } else {
+            r.skipValue()
+          }
+        }
+        else -> r.skipValue()
+      }
+    }
+    r.endObject()
+  }
+  return Migration20Context(
+    position = position,
+    age = age,
+    hasActiveJob = hasActiveJob,
+    isProMode = isProMode,
+    legacyMonthlySlots = monthlySlots,
+    legacyProSlots = proSlots,
+    legacyAcademyOwnSlots = academyOwnSlots,
+    alreadyHasEffortFields = alreadyHasEffort,
+  )
+}
+
+/**
+ * Migration v19 -> v20 (15-effort-point planner replacing 16 slots / pro weekly / academy own slots):
+ * - Updates schemaVersion to 20.
+ * - Converts legacy slots into the new 15-point MonthlyPlan.
+ */
+internal val MigrationV19ToV20: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 19) { rawJson ->
+    val ctx = readMigration20Context(rawJson)
+    val convertedPlan =
+      when {
+        ctx.isProMode && ctx.legacyProSlots.any { it.type != SlotActivityType.REST } ->
+          MonthlyPlan.fromLegacySlots(
+            slots = ctx.legacyProSlots,
+            position = ctx.position,
+            hasActiveJob = false,
+            age = ctx.age,
+            isProMode = true,
+          )
+        !ctx.isProMode &&
+          ctx.legacyMonthlySlots.all { it.type == SlotActivityType.REST } &&
+          ctx.legacyAcademyOwnSlots.any { it.type != SlotActivityType.REST } ->
+          MonthlyPlan.fromLegacySlots(
+            slots = List(4) { ctx.legacyAcademyOwnSlots }.flatten(),
+            position = ctx.position,
+            hasActiveJob = ctx.hasActiveJob,
+            age = ctx.age,
+            isProMode = false,
+          )
+        else ->
+          MonthlyPlan.fromLegacySlots(
+            slots = ctx.legacyMonthlySlots,
+            position = ctx.position,
+            hasActiveJob = ctx.hasActiveJob,
+            age = ctx.age,
+            isProMode = ctx.isProMode,
+          )
+      }
+
+    fun writeConvertedPlan(w: JsonWriter, plan: MonthlyPlan) {
+      w.beginObject()
+      w.name("drill1Points").value(plan.drill1Points)
+      w.name("drill2Points").value(plan.drill2Points)
+      if (plan.drill1Group != null) w.name("drill1Group").value(plan.drill1Group.name) else w.name("drill1Group").nullValue()
+      if (plan.drill2Group != null) w.name("drill2Group").value(plan.drill2Group.name) else w.name("drill2Group").nullValue()
+      w.name("restPoints").value(plan.restPoints)
+      w.name("friendsAndFamilyPoints").value(plan.friendsAndFamilyPoints)
+      w.name("jobPoints").value(plan.jobPoints)
+      w.name("streetMatchPoints").value(plan.streetMatchPoints)
+      w.name("informalChallengePoints").value(plan.informalChallengePoints)
+      w.endObject()
+    }
+
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    val reader = JsonReader.of(input)
+    val writer = JsonWriter.of(output)
+    writer.serializeNulls = true
+
+    var wrotePlan = false
+    reader.use { r ->
+      writer.use { w ->
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(20)
+            }
+            "trainingPlan" -> {
+              wrotePlan = true
+              if (ctx.alreadyHasEffortFields) {
+                w.name("trainingPlan")
+                copyJsonValue(r, w)
+              } else {
+                r.skipValue()
+                w.name("trainingPlan")
+                writeConvertedPlan(w, convertedPlan)
+              }
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if (!wrotePlan) {
+          w.name("trainingPlan")
+          writeConvertedPlan(w, convertedPlan)
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
 private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
   listOf(
     MigrationV1ToV2,
@@ -1520,6 +1803,7 @@ private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
     MigrationV16ToV17,
     MigrationV17ToV18,
     MigrationV18ToV19,
+    MigrationV19ToV20,
   )
 
 fun defaultSaveMigrator(): SaveMigrator =
