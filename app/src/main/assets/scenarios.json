@@ -42,7 +42,7 @@
     "choices": [
       { "label": "Go now", "outcomes": [ { "percent": 50, "effects": ["trialC"] }, { "percent": 50, "effects": ["E-10", "H-5"] } ] },
       { "label": "Prepare first", "outcomes": [ { "percent": 60, "effects": ["first touch+.4"] }, { "percent": 40, "effects": ["H-6"] } ] },
-      { "label": "Ask your parents to help", "outcomes": [ { "percent": 50, "effects": ["trialB", "M-100"] }, { "percent": 50, "effects": ["H+2"] } ] }
+      { "label": "Ask your parents to help", "outcomes": [ { "percent": 50, "effects": ["trialB", "M-5"] }, { "percent": 50, "effects": ["H+2"] } ] }
     ]
   },
   {
@@ -51,8 +51,8 @@
     "situation": "Boots or bus fare for a tournament?",
     "isFollowUp": false,
     "choices": [
-      { "label": "Boots", "outcomes": [ { "percent": 70, "effects": ["H+5", "M-100"] }, { "percent": 30, "effects": ["M-100", "injury"] } ] },
-      { "label": "Bus fare", "outcomes": [ { "percent": 60, "effects": ["M-60", "V+6"] }, { "percent": 40, "effects": ["M-60"] } ] },
+      { "label": "Boots", "outcomes": [ { "percent": 70, "effects": ["H+5", "M-5"] }, { "percent": 30, "effects": ["M-5", "injury"] } ] },
+      { "label": "Bus fare", "outcomes": [ { "percent": 60, "effects": ["M-3", "V+6"] }, { "percent": 40, "effects": ["M-3"] } ] },
       { "label": "Borrow boots", "outcomes": [ { "percent": 50, "effects": ["V+4"] }, { "percent": 30, "effects": ["F-5"] }, { "percent": 20, "effects": ["A+3", "V+4"] } ] },
       { "label": "Walk there", "outcomes": [ { "percent": 60, "effects": ["stamina+.3", "E-15"] }, { "percent": 40, "effects": ["E-25", "F-8"] } ] }
     ]
@@ -141,8 +141,8 @@
     "situation": "An agent offers a big trial for a fee",
     "isFollowUp": false,
     "choices": [
-      { "label": "Pay him", "outcomes": [ { "percent": 25, "effects": ["M-100", "trialB"] }, { "percent": 75, "effects": ["M-100", "H-8"] } ] },
-      { "label": "Check his story", "outcomes": [ { "percent": 70, "effects": ["decisions+.4"] }, { "percent": 30, "effects": ["M-20", "trialC"] } ] },
+      { "label": "Pay him", "outcomes": [ { "percent": 25, "effects": ["M-5", "trialB"] }, { "percent": 75, "effects": ["M-5", "H-8"] } ] },
+      { "label": "Check his story", "outcomes": [ { "percent": 70, "effects": ["decisions+.4"] }, { "percent": 30, "effects": ["M-1", "trialC"] } ] },
       { "label": "Walk away", "outcomes": [ { "percent": 85, "effects": ["decisions+.2"] }, { "percent": 15, "effects": ["H-3"] } ] }
     ]
   },
@@ -199,7 +199,7 @@
       { "label": "Walk", "outcomes": [ { "percent": 70, "effects": ["stamina+.3", "E-15"] }, { "percent": 30, "effects": ["E-25", "injury"] } ] },
       { "label": "Skip", "outcomes": [ { "percent": 50, "effects": ["E+10", "T-5"] }, { "percent": 50, "effects": ["E+10"] } ] },
       { "label": "Ask a teammate's family", "outcomes": [ { "percent": 65, "effects": ["A+3"] }, { "percent": 35, "effects": ["T-3"] } ] },
-      { "label": "Pay for transport", "outcomes": [ { "percent": 85, "effects": ["M-40", "T+2"] }, { "percent": 15, "effects": ["M-40"] } ] }
+      { "label": "Pay for transport", "outcomes": [ { "percent": 85, "effects": ["M-2", "T+2"] }, { "percent": 15, "effects": ["M-2"] } ] }
     ]
   },
   {
@@ -275,8 +275,8 @@
     "situation": "A local coach offers your tournament entry fee",
     "isFollowUp": false,
     "choices": [
-      { "label": "Accept", "outcomes": [ { "percent": 70, "effects": ["M+60", "V+4"] }, { "percent": 30, "effects": ["M+60", "E-10"] } ] },
-      { "label": "Offer to work it off", "outcomes": [ { "percent": 60, "effects": ["M+60", "T+4", "E-10"] }, { "percent": 40, "effects": ["M+60", "R+3"] } ] },
+      { "label": "Accept", "outcomes": [ { "percent": 70, "effects": ["M+3", "V+4"] }, { "percent": 30, "effects": ["M+3", "E-10"] } ] },
+      { "label": "Offer to work it off", "outcomes": [ { "percent": 60, "effects": ["M+3", "T+4", "E-10"] }, { "percent": 40, "effects": ["M+3", "R+3"] } ] },
       { "label": "Refuse", "outcomes": [ { "percent": 70, "effects": ["determination+.3"] }, { "percent": 30, "effects": ["H-4"] } ] }
     ]
   },
@@ -341,7 +341,7 @@
     "situation": "You are struggling in class",
     "isFollowUp": false,
     "choices": [
-      { "label": "Get a tutor", "outcomes": [ { "percent": 75, "effects": ["M-80", "S+14"] }, { "percent": 25, "effects": ["M-80", "S+6"] } ] },
+      { "label": "Get a tutor", "outcomes": [ { "percent": 75, "effects": ["M-4", "S+14"] }, { "percent": 25, "effects": ["M-4", "S+6"] } ] },
       { "label": "Study with teammates", "outcomes": [ { "percent": 60, "effects": ["S+8", "A+3"] }, { "percent": 40, "effects": ["S+2", "H+4"] } ] },
       { "label": "Leave it", "outcomes": [ { "percent": 80, "effects": ["S-10"] }, { "percent": 20, "effects": ["S-4"] } ] }
     ]
@@ -353,7 +353,7 @@
     "isFollowUp": false,
     "choices": [
       { "label": "Accept", "outcomes": [ { "percent": 65, "effects": ["R+4", "H+3"] }, { "percent": 35, "effects": ["R+2", "A-4"] } ] },
-      { "label": "Ask for transport money too", "outcomes": [ { "percent": 30, "effects": ["M+100", "R+3"] }, { "percent": 70, "effects": ["H-3"] } ] },
+      { "label": "Ask for transport money too", "outcomes": [ { "percent": 30, "effects": ["M+5", "R+3"] }, { "percent": 70, "effects": ["H-3"] } ] },
       { "label": "Decline", "outcomes": [ { "percent": 80, "effects": ["concentration+.2"] }, { "percent": 20, "effects": ["R-1"] } ] }
     ]
   },
@@ -441,9 +441,9 @@
     "situation": "Your boss wants extra shifts before a tournament",
     "isFollowUp": false,
     "choices": [
-      { "label": "Work", "outcomes": [ { "percent": 70, "effects": ["M+200", "E-25"] }, { "percent": 30, "effects": ["M+200", "F-8"] } ] },
-      { "label": "Say no", "outcomes": [ { "percent": 70, "effects": ["E+5"] }, { "percent": 30, "effects": ["M-100"] } ] },
-      { "label": "Swap shifts", "outcomes": [ { "percent": 55, "effects": ["M+80", "E-10"] }, { "percent": 45, "effects": ["M-50"] } ] }
+      { "label": "Work", "outcomes": [ { "percent": 70, "effects": ["M+10", "E-25"] }, { "percent": 30, "effects": ["M+10", "F-8"] } ] },
+      { "label": "Say no", "outcomes": [ { "percent": 70, "effects": ["E+5"] }, { "percent": 30, "effects": ["M-5"] } ] },
+      { "label": "Swap shifts", "outcomes": [ { "percent": 55, "effects": ["M+4", "E-10"] }, { "percent": 45, "effects": ["M-3"] } ] }
     ]
   },
   {
@@ -476,7 +476,7 @@
     "choices": [
       { "label": "Stay loyal", "outcomes": [ { "percent": 55, "effects": ["A+6", "R+3", "T+8"] }, { "percent": 45, "effects": ["H-8"] } ] },
       { "label": "Look around", "outcomes": [ { "percent": 45, "effects": ["trialB"] }, { "percent": 55, "effects": ["T-8"] } ] },
-      { "label": "Help out", "outcomes": [ { "percent": 70, "effects": ["leadership+.4", "M-50"] }, { "percent": 30, "effects": ["E-15", "A+5"] } ] }
+      { "label": "Help out", "outcomes": [ { "percent": 70, "effects": ["leadership+.4", "M-3"] }, { "percent": 30, "effects": ["E-15", "A+5"] } ] }
     ]
   },
   {
@@ -585,7 +585,7 @@
     "isFollowUp": true,
     "choices": [
       { "label": "Accept his help", "outcomes": [ { "percent": 70, "effects": ["A+5", "F+5"] }, { "percent": 30, "effects": ["passing+.4"] } ] },
-      { "label": "Meet his family", "outcomes": [ { "percent": 65, "effects": ["H+8"] }, { "percent": 35, "effects": ["M+100"] } ] },
+      { "label": "Meet his family", "outcomes": [ { "percent": 65, "effects": ["H+8"] }, { "percent": 35, "effects": ["M+5"] } ] },
       { "label": "Say there is no debt", "outcomes": [ { "percent": 75, "effects": ["leadership+.3"] }, { "percent": 25, "effects": ["A+2"] } ] }
     ]
   },
@@ -597,7 +597,7 @@
     "choices": [
       { "label": "Meet the contact", "outcomes": [ { "percent": 40, "effects": ["trialC"] }, { "percent": 60, "effects": ["V+8"] } ] },
       { "label": "Thank them", "outcomes": [ { "percent": 80, "effects": ["R+5"] }, { "percent": 20, "effects": ["H+4"] } ] },
-      { "label": "Ask for paid lessons", "outcomes": [ { "percent": 50, "effects": ["M+150"] }, { "percent": 50, "effects": ["R-2"] } ] }
+      { "label": "Ask for paid lessons", "outcomes": [ { "percent": 50, "effects": ["M+8"] }, { "percent": 50, "effects": ["R-2"] } ] }
     ]
   },
   {

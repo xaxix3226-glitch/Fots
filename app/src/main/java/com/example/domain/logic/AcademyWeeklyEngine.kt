@@ -28,6 +28,7 @@ import com.example.domain.model.EFFORT_DRILL_ENERGY_COST
 import com.example.domain.model.EFFORT_FRIENDS_HAPPINESS_PER_POINT
 import com.example.domain.model.EFFORT_REST_ENERGY_RESTORE
 import com.example.domain.model.EnergyBand
+import com.example.domain.model.FormLevel
 import com.example.domain.model.Injury
 import com.example.domain.model.InjuryDefinition
 import com.example.domain.model.InjurySeverity
@@ -43,6 +44,7 @@ import com.example.domain.model.Player
 import com.example.domain.model.Position
 import com.example.domain.model.SaveGame
 import com.example.domain.model.SpecialSkill
+import com.example.domain.model.SquadLevel
 import com.example.domain.model.valueOf
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -589,6 +591,12 @@ object AcademyWeeklyEngine {
                 seed = run.weekSeed xor (fixture.roundIndex.toLong() * 97L),
               )
             val playedFx = updatedLeague.fixtures.first { it.matchId == fixture.matchId }
+            val userIsHome = playedFx.homeClubId == club.id
+            val oppId = if (userIsHome) playedFx.awayClubId else playedFx.homeClubId
+            val oppName = updatedLeague.clubNames[oppId] ?: "opponent"
+            val teamGoals = if (userIsHome) playedFx.homeGoals else playedFx.awayGoals
+            val oppGoals = if (userIsHome) playedFx.awayGoals else playedFx.homeGoals
+            currentSave = InboxEngine.addLeagueMatchTeamNews(currentSave, club.name, oppName, teamGoals, oppGoals)
             leagueSummaryAdd = "W${run.weekNumber} (injured): ${playedFx.homeGoals}–${playedFx.awayGoals}."
             acc =
               acc.copy(
@@ -758,24 +766,35 @@ object AcademyWeeklyEngine {
                   seed = run.weekSeed xor (fixture.roundIndex.toLong() * 97L),
                 )
               val playedFx = updatedLeague.fixtures.first { it.matchId == fixture.matchId }
+              val userIsHome = playedFx.homeClubId == club.id
+              val oppId = if (userIsHome) playedFx.awayClubId else playedFx.homeClubId
+              val oppName = updatedLeague.clubNames[oppId] ?: "opponent"
+              val teamGoals = if (userIsHome) playedFx.homeGoals else playedFx.awayGoals
+              val oppGoals = if (userIsHome) playedFx.awayGoals else playedFx.homeGoals
               val labelReason =
                 if (outcome == LeagueSelectionOutcome.COACH_RESTED) "rested by coach" else "unselected"
               currentSave =
-                currentSave.copy(
-                  savedAtIso = savedAtIso,
-                  leagueSeason = updatedLeague,
-                  activeAcademyWeekRun =
-                    run.copy(
-                      nextDayIndex = dayIdx + 1,
-                      stepCounter = run.stepCounter + 1,
-                      accumulator =
-                        acc.copy(
-                          leagueMatchesAttempted = matchNum,
-                          leagueMatchSummaries =
-                            acc.leagueMatchSummaries +
-                              "W${run.weekNumber} ($labelReason): ${playedFx.homeGoals}–${playedFx.awayGoals}.",
-                        ),
-                    ),
+                InboxEngine.addLeagueMatchTeamNews(
+                  currentSave.copy(
+                    savedAtIso = savedAtIso,
+                    leagueSeason = updatedLeague,
+                    activeAcademyWeekRun =
+                      run.copy(
+                        nextDayIndex = dayIdx + 1,
+                        stepCounter = run.stepCounter + 1,
+                        accumulator =
+                          acc.copy(
+                            leagueMatchesAttempted = matchNum,
+                            leagueMatchSummaries =
+                              acc.leagueMatchSummaries +
+                                "W${run.weekNumber} ($labelReason): ${playedFx.homeGoals}–${playedFx.awayGoals}.",
+                          ),
+                      ),
+                  ),
+                  clubName = club.name,
+                  opponentName = oppName,
+                  teamGoals = teamGoals,
+                  oppGoals = oppGoals,
                 )
             }
             LeagueSelectionOutcome.CAMEO,
@@ -794,6 +813,17 @@ object AcademyWeeklyEngine {
               val playingGroup = currentSave.effectivePlayingAgeGroup
               val strengthAge = AgeGroup.effectiveStrengthAge(player.age, playingGroup)
               val maxRound = currentSave.leagueSeason.fixtures.maxOfOrNull { it.roundIndex } ?: 27
+              val oppLastFive = currentSave.leagueSeason.table.firstOrNull { it.clubId == opponentClubId }?.lastFive.orEmpty()
+              val oppFormLevel =
+                when {
+                  oppLastFive.isEmpty() -> FormLevel.AVERAGE
+                  oppLastFive.count { it == "W" } >= 3 -> FormLevel.EXCELLENT
+                  oppLastFive.count { it == "W" } >= 2 -> FormLevel.GOOD
+                  oppLastFive.count { it == "L" } >= 3 -> FormLevel.POOR
+                  else -> FormLevel.AVERAGE
+                }
+              val teamSquadLevel = SquadLevel.forSave(currentSave)
+              val userClubPlayers = currentSave.clubSquad?.playersAt(teamSquadLevel).orEmpty()
               val match =
                 matchEngine.startMatch(
                   matchId = fixture.matchId,
@@ -819,6 +849,11 @@ object AcademyWeeklyEngine {
                   squad = currentSave.leagueSeason.allPlayers.filter { it.teamId == club.id },
                   opponentSquad = currentSave.leagueSeason.allPlayers.filter { it.teamId == opponentClubId },
                   tightlyMarked = LeagueAndRivalsEngine.isUserTightlyMarked(currentSave.leagueSeason, club.id),
+                  teamClubPlayers = userClubPlayers,
+                  teamFormationId = FormationStyle.forClub(club.id).id,
+                  oppFormationId = FormationStyle.forClub(opponentClubId).id,
+                  isHomeMatch = fixture.homeClubId == club.id,
+                  oppForm = oppFormLevel,
                 )
               val pausedSave =
                 currentSave.copy(
@@ -1258,6 +1293,24 @@ object AcademyWeeklyEngine {
         leagueSeason = updatedLeagueSeason,
         recentAcademyGames = nextRecentAcademyGames,
       ).recordMatch(match)
+
+    if (isLeagueMatch) {
+      updated =
+        ClubSquadEngine.recordLeagueMatchStats(
+          save = updated,
+          level = com.example.domain.model.SquadLevel.fromAgeGroup(save.effectivePlayingAgeGroup),
+          clubWon = match.teamGoals > match.oppGoals,
+          clubDrawn = match.teamGoals == match.oppGoals,
+          goalsFor = match.teamGoals,
+          goalsAgainst = match.oppGoals,
+          userPlayed = true,
+          userGoals = match.goalsScored,
+          userAssists = match.assists,
+          seed = match.seed,
+        )
+      val clubName = coordinator.stage7Engine?.getClub(updated)?.name ?: match.teamName.ifBlank { "Club" }
+      updated = InboxEngine.addLeagueMatchTeamNews(updated, clubName, match.opponentName, match.teamGoals, match.oppGoals)
+    }
 
     if (!isLeagueMatch && coordinator.stage7Engine != null) {
       val scoutRng = Random(match.seed xor 0x9E3779B97F4A7C15UL.toLong())

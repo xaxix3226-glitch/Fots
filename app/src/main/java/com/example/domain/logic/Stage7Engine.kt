@@ -118,7 +118,7 @@ class Stage7Engine(
   }
 
   /**
-   * Creates a free (R0), 2-month trial invite for a random active club in the player's
+   * Creates a free (€0), 2-month trial invite for a random active club in the player's
    * nation of [tier], excluding current club and clubs on 6-month cooldown
    * (falling back to any active club of that tier in their nation if all are excluded).
    */
@@ -440,7 +440,7 @@ class Stage7Engine(
     // Most months have no open trial; now and then one, rarely two.
     val roll = rng.nextInt(100)
     val count = (if (roll < 75) 0 else if (roll < 95) 1 else 2).coerceAtMost(eligible.size)
-    val costOptions = listOf(0L, 25L, 50L, 75L, 100L)
+    val costOptions = listOf(0L, 1L, 3L, 4L, 5L)
     return eligible.shuffled(rng).take(count).mapIndexed { idx, club ->
       TrialOpportunity(
         id = "open_${club.id}_${player.gameDate}_$idx",
@@ -589,6 +589,7 @@ class Stage7Engine(
           teamName = "${trial.clubName} Trial XI",
           opponentName = trialOppName,
           bootsSuccessModifier = ShopEngine.bestBootsBonus(save),
+          teamFormationId = FormationStyle.forClub(trial.clubId).id,
         )
       val updated =
         save.copy(
@@ -852,7 +853,7 @@ class Stage7Engine(
             savedAtIso = savedAtIso,
             proContractOffer = updatedOffer,
           ),
-          message = "${offer.clubName} agreed! Wage raised to R$raised / month.",
+          message = "${offer.clubName} agreed! Wage raised to €$raised / month.",
         )
       }
       roll < 0.90 -> {
@@ -864,7 +865,7 @@ class Stage7Engine(
             savedAtIso = savedAtIso,
             proContractOffer = updatedOffer,
           ),
-          message = "${offer.clubName} kept the offer unchanged at R${offer.monthlyWage} / month.",
+          message = "${offer.clubName} kept the offer unchanged at €${offer.monthlyWage} / month.",
         )
       }
       else -> {
@@ -915,7 +916,7 @@ class Stage7Engine(
       ProMessage(
         id = "msg_pro_signed_${offer.clubId}_${save.player.gameDate}",
         title = "First pro contract signed",
-        body = "${offer.clubName} promoted you to the first-team squad on R${offer.monthlyWage}/month until June $endYear.",
+        body = "${offer.clubName} promoted you to the first-team squad on €${offer.monthlyWage}/month until June $endYear.",
         type = ProMessageType.INFO,
         dateLabel = GameCalendar.formatMonthYear(save.player.gameDate),
         unread = true,
@@ -1591,9 +1592,9 @@ class Stage7Engine(
 
     fun proMonthlyWage(club: ClubDefinition): Long =
       when (club.tier) {
-        ClubTier.A -> 40_000L
-        ClubTier.B -> if (club.nationId == "england" && club.midGroup == 2) 8_000L else 12_000L
-        ClubTier.C -> 3_000L
+        ClubTier.A -> 2_000L
+        ClubTier.B -> if (club.nationId == "england" && club.midGroup == 2) 400L else 600L
+        ClubTier.C -> 150L
       }
 
     fun divisionLabel(club: ClubDefinition): String =

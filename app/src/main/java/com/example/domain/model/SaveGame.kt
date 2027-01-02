@@ -1,6 +1,6 @@
 package com.example.domain.model
 
-const val CURRENT_SAVE_SCHEMA_VERSION: Int = 20
+const val CURRENT_SAVE_SCHEMA_VERSION: Int = 24
 
 data class SaveGame(
   val schemaVersion: Int = CURRENT_SAVE_SCHEMA_VERSION,
@@ -85,6 +85,13 @@ data class SaveGame(
   val promotionInviteGroup: AgeGroup? = null,
   val promotionQualifyingMonths: Int = 0,
   val drillProgress: DrillProgressState = DrillProgressState(),
+  val clubSquad: ClubSquadState? = null,
+  val marketValue: Long = 0L,
+  val marketValueHistory: List<MarketValueEntry> = emptyList(),
+  val lastMarketValuePeriod: String = "",
+  val worldSeeded: Boolean = false,
+  val lastOffSeasonBatchKey: String = "",
+  val leagueSeasons: Map<String, LeagueSeasonRecord> = emptyMap(),
 ) {
   init {
     require(schemaVersion >= 1) { "schemaVersion must be >= 1, got $schemaVersion" }
@@ -111,4 +118,15 @@ data class SaveGame(
 
   val effectivePlayingAgeGroup: AgeGroup
     get() = maxOf(playingAgeGroup ?: lastClubAgeGroup ?: AgeGroup.forAge(player.age), AgeGroup.forAge(player.age))
+
+  fun leagueSeasonFor(teamKey: String): LeagueSeasonRecord? =
+    leagueSeasons[teamKey] ?: if (teamKey == effectivePlayingAgeGroup.name || (teamKey == "SENIOR" && (proCareer != null || signedProContract != null))) leagueSeason else null
+
+  fun setLeagueSeasonFor(teamKey: String, season: LeagueSeasonRecord): SaveGame {
+    val isUserTeam = teamKey == effectivePlayingAgeGroup.name || (teamKey == "SENIOR" && (proCareer != null || signedProContract != null))
+    return copy(
+      leagueSeasons = leagueSeasons + (teamKey to season),
+      leagueSeason = if (isUserTeam) season else leagueSeason,
+    )
+  }
 }

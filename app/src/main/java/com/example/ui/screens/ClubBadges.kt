@@ -16,8 +16,8 @@ import java.io.File
  */
 object ClubBadges {
   private const val SIZE = 192
-  private val fills = intArrayOf(0xFF1D4ED8.toInt(), 0xFFB91C1C.toInt(), 0xFF15803D.toInt(), 0xFF6D28D9.toInt(), 0xFF0F766E.toInt(), 0xFFC2410C.toInt(), 0xFF1F2937.toInt(), 0xFF9D174D.toInt())
-  private val trims = intArrayOf(0xFFFFFFFF.toInt(), 0xFFFACC15.toInt(), 0xFF7DD3FC.toInt(), 0xFFFDBA74.toInt(), 0xFFA7F3D0.toInt())
+  private val fills = com.example.domain.logic.TeamColorsCatalog.FILLS
+  private val trims = com.example.domain.logic.TeamColorsCatalog.TRIMS
 
   private fun file(context: Context, clubId: String): File =
     File(File(context.filesDir, "badges"), clubId.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".png")

@@ -187,17 +187,17 @@ class ShopTest {
     assertEquals(1, ShopItemId.itemsIn(ShopCategory.ENERGY).size)
     assertEquals(4, ShopItemId.itemsIn(ShopCategory.EQUIPMENT).size)
 
-    assertEquals("Veldra Street Fox" to 150L, ShopItemId.BOOTS_VELDRA_STREET_FOX.displayName to ShopItemId.BOOTS_VELDRA_STREET_FOX.price)
-    assertEquals("Koro Dust Devil" to 150L, ShopItemId.BOOTS_KORO_DUST_DEVIL.displayName to ShopItemId.BOOTS_KORO_DUST_DEVIL.price)
-    assertEquals("Zentak Night Viper" to 600L, ShopItemId.BOOTS_ZENTAK_NIGHT_VIPER.displayName to ShopItemId.BOOTS_ZENTAK_NIGHT_VIPER.price)
-    assertEquals("Aero9 Falcon Strike" to 600L, ShopItemId.BOOTS_AERO9_FALCON_STRIKE.displayName to ShopItemId.BOOTS_AERO9_FALCON_STRIKE.price)
-    assertEquals("Kingsford Phantom Crown" to 2000L, ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN.displayName to ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN.price)
-    assertEquals("Volcrest Thunder X" to 2000L, ShopItemId.BOOTS_VOLCREST_THUNDER_X.displayName to ShopItemId.BOOTS_VOLCREST_THUNDER_X.price)
-    assertEquals("Surge drink" to 15L, ShopItemId.ENERGY_SURGE_DRINK.displayName to ShopItemId.ENERGY_SURGE_DRINK.price)
-    assertEquals("Ball" to 100L, ShopItemId.EQUIPMENT_BALL.displayName to ShopItemId.EQUIPMENT_BALL.price)
-    assertEquals("Cones and ladder" to 250L, ShopItemId.EQUIPMENT_CONES_AND_LADDER.displayName to ShopItemId.EQUIPMENT_CONES_AND_LADDER.price)
-    assertEquals("Recovery kit" to 300L, ShopItemId.EQUIPMENT_RECOVERY_KIT.displayName to ShopItemId.EQUIPMENT_RECOVERY_KIT.price)
-    assertEquals("Physio visit" to 400L, ShopItemId.EQUIPMENT_PHYSIO_VISIT.displayName to ShopItemId.EQUIPMENT_PHYSIO_VISIT.price)
+    assertEquals("Veldra Street Fox" to 8L, ShopItemId.BOOTS_VELDRA_STREET_FOX.displayName to ShopItemId.BOOTS_VELDRA_STREET_FOX.price)
+    assertEquals("Koro Dust Devil" to 8L, ShopItemId.BOOTS_KORO_DUST_DEVIL.displayName to ShopItemId.BOOTS_KORO_DUST_DEVIL.price)
+    assertEquals("Zentak Night Viper" to 30L, ShopItemId.BOOTS_ZENTAK_NIGHT_VIPER.displayName to ShopItemId.BOOTS_ZENTAK_NIGHT_VIPER.price)
+    assertEquals("Aero9 Falcon Strike" to 30L, ShopItemId.BOOTS_AERO9_FALCON_STRIKE.displayName to ShopItemId.BOOTS_AERO9_FALCON_STRIKE.price)
+    assertEquals("Kingsford Phantom Crown" to 100L, ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN.displayName to ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN.price)
+    assertEquals("Volcrest Thunder X" to 100L, ShopItemId.BOOTS_VOLCREST_THUNDER_X.displayName to ShopItemId.BOOTS_VOLCREST_THUNDER_X.price)
+    assertEquals("Surge drink" to 1L, ShopItemId.ENERGY_SURGE_DRINK.displayName to ShopItemId.ENERGY_SURGE_DRINK.price)
+    assertEquals("Ball" to 5L, ShopItemId.EQUIPMENT_BALL.displayName to ShopItemId.EQUIPMENT_BALL.price)
+    assertEquals("Cones and ladder" to 13L, ShopItemId.EQUIPMENT_CONES_AND_LADDER.displayName to ShopItemId.EQUIPMENT_CONES_AND_LADDER.price)
+    assertEquals("Recovery kit" to 15L, ShopItemId.EQUIPMENT_RECOVERY_KIT.displayName to ShopItemId.EQUIPMENT_RECOVERY_KIT.price)
+    assertEquals("Physio visit" to 20L, ShopItemId.EQUIPMENT_PHYSIO_VISIT.displayName to ShopItemId.EQUIPMENT_PHYSIO_VISIT.price)
   }
 
   @Test
@@ -207,11 +207,11 @@ class ShopTest {
     val matchEngine = MatchEngine(assets.moments, assets.tournaments.commentary, assets.skills, assets.injuries)
 
     val initial = makeSave(player = makePlayer(money = 3000L))
-    // Buy R150 (+1%) and R2000 (+3%) -> total spent 2150, best bonus must be +3 (not +4).
+    // Buy €8 (+1%) and €100 (+3%) -> total spent 108, best bonus must be +3 (not +4).
     val (afterFirst, _) = ShopEngine.purchase(initial, ShopItemId.BOOTS_VELDRA_STREET_FOX, s7, "2027-09-01T00:00:00Z").getOrThrow()
     val (afterSecond, _) = ShopEngine.purchase(afterFirst, ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN, s7, "2027-09-01T00:00:00Z").getOrThrow()
 
-    assertEquals(850L, afterSecond.player.money)
+    assertEquals(2892L, afterSecond.player.money)
     assertEquals(3, ShopEngine.bestBootsBonus(afterSecond))
     assertFalse(ShopEngine.itemStatus(afterSecond, ShopItemId.BOOTS_KINGSFORD_PHANTOM_CROWN, s7).canBuy)
     assertTrue(ShopEngine.itemStatus(afterSecond, ShopItemId.BOOTS_VELDRA_STREET_FOX, s7).isOwned)
@@ -274,7 +274,7 @@ class ShopTest {
     val s7 = Stage7Engine(assets.clubs, assets.archetypes, assets.skills)
 
     // Unaffordable check.
-    val broke = makeSave(player = makePlayer(energy = 50, money = 10L))
+    val broke = makeSave(player = makePlayer(energy = 50, money = 0L))
     assertFalse(ShopEngine.itemStatus(broke, ShopItemId.ENERGY_SURGE_DRINK, s7).canBuy)
     assertTrue(ShopEngine.purchase(broke, ShopItemId.ENERGY_SURGE_DRINK, s7, "2027-09-01T00:00:00Z").isFailure)
 
@@ -282,7 +282,7 @@ class ShopTest {
     val academyWeekly = makeSave(player = makePlayer(gameDate = "2027-09-01", tier = AcademyTier.MID, energy = 95, money = 100L))
     val (afterDrinkW1, _) = ShopEngine.purchase(academyWeekly, ShopItemId.ENERGY_SURGE_DRINK, s7, "2027-09-01T00:00:00Z").getOrThrow()
     assertEquals(100, afterDrinkW1.player.energy)
-    assertEquals(85L, afterDrinkW1.player.money)
+    assertEquals(99L, afterDrinkW1.player.money)
     assertFalse(ShopEngine.itemStatus(afterDrinkW1, ShopItemId.ENERGY_SURGE_DRINK, s7).canBuy)
 
     val week2Save = afterDrinkW1.copy(academyWeeklyState = AcademyWeeklyState(currentWeek = 2))
@@ -432,7 +432,7 @@ class ShopTest {
     assertTrue(ShopEngine.itemStatus(injured, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7).canBuy)
 
     val (afterPhysio, _) = ShopEngine.purchase(injured, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7, "2027-09-01T00:00:00Z").getOrThrow()
-    assertEquals(600L, afterPhysio.player.money)
+    assertEquals(980L, afterPhysio.player.money)
     assertEquals(15, afterPhysio.player.injuries.single().daysRemaining)
     assertTrue(afterPhysio.player.injuries.single().physioUsed)
     assertFalse(ShopEngine.itemStatus(afterPhysio, ShopItemId.EQUIPMENT_PHYSIO_VISIT, s7).canBuy)

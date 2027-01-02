@@ -339,7 +339,7 @@ private fun TournamentHistoryDetailContent(
                 if (record.finalScore.isNotBlank()) {
                   Text("Final: ${record.finalScore}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text("Entry R${record.entryFee} · Prize R${record.prize}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Entry €${record.entryFee} · Prize €${record.prize}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
               }
             }
           }

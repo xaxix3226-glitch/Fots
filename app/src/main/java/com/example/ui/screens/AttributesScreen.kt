@@ -59,7 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.logic.CoreAttribute
+import com.example.domain.logic.Currency
 import com.example.domain.logic.KeyAttributes
+import com.example.domain.model.ClubPlayer
+import com.example.domain.model.MarketValueEntry
 import com.example.domain.model.Player
 import com.example.domain.model.PlayerTally
 import com.example.domain.model.Position
@@ -94,10 +97,13 @@ fun AttributesScreen(
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
   save: SaveGame? = null,
+  clubPlayer: ClubPlayer? = null,
+  initialTabIndex: Int = 0,
 ) {
   BackHandler(onBack = onBack)
 
-  var tab by rememberSaveable { mutableStateOf(ProfileTab.OVERVIEW) }
+  val defaultTab = ProfileTab.entries.getOrElse(initialTabIndex) { ProfileTab.OVERVIEW }
+  var tab by rememberSaveable(clubPlayer?.id, initialTabIndex) { mutableStateOf(defaultTab) }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -138,7 +144,29 @@ fun AttributesScreen(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        IdentityCard(player, save?.relationships?.familySummary.orEmpty())
+        if (clubPlayer != null) {
+          IdentityCard(
+            initials = clubPlayer.initials,
+            fullName = clubPlayer.name,
+            nationalityId = clubPlayer.nationalityId,
+            age = clubPlayer.age,
+            position = clubPlayer.position,
+            archetypeId = clubPlayer.archetypeId,
+            marketValue = clubPlayer.marketValue,
+            familySummary = "",
+          )
+        } else {
+          IdentityCard(
+            initials = (player.firstName.take(1) + player.lastName.take(1)).uppercase(Locale.US),
+            fullName = player.name,
+            nationalityId = player.nationalityId,
+            age = player.age,
+            position = player.position,
+            archetypeId = player.archetypeId,
+            marketValue = save?.marketValue ?: 0L,
+            familySummary = save?.relationships?.familySummary.orEmpty(),
+          )
+        }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           ProfileTab.entries.forEach { entry ->
             val selected = entry == tab
@@ -160,9 +188,32 @@ fun AttributesScreen(
           }
         }
         when (tab) {
-          ProfileTab.OVERVIEW -> Overview(player, save)
-          ProfileTab.CAREER -> Career(save)
-          ProfileTab.HONOURS -> Honours(save)
+          ProfileTab.OVERVIEW ->
+            if (clubPlayer != null) {
+              OverviewAttributes(
+                position = clubPlayer.position,
+                attributes = clubPlayer.attributes,
+                baseline = clubPlayer.seasonBaseline,
+              )
+            } else {
+              OverviewAttributes(
+                position = player.position,
+                attributes = player.attributes,
+                baseline = save?.attributeBaseline?.values.orEmpty(),
+              )
+            }
+          ProfileTab.CAREER ->
+            if (clubPlayer != null) {
+              ClubPlayerCareer(clubPlayer)
+            } else {
+              Career(save)
+            }
+          ProfileTab.HONOURS ->
+            if (clubPlayer != null) {
+              Honours(null)
+            } else {
+              Honours(save)
+            }
         }
       }
     }
@@ -185,7 +236,16 @@ internal fun ProfileCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun IdentityCard(player: Player, familySummary: String = "") {
+private fun IdentityCard(
+  initials: String,
+  fullName: String,
+  nationalityId: String,
+  age: Int,
+  position: Position,
+  archetypeId: String,
+  marketValue: Long,
+  familySummary: String = "",
+) {
   ProfileCard {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
       Box(
@@ -193,27 +253,38 @@ private fun IdentityCard(player: Player, familySummary: String = "") {
         contentAlignment = Alignment.Center,
       ) {
         Text(
-          text = (player.firstName.take(1) + player.lastName.take(1)).uppercase(Locale.US),
+          text = initials,
           style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.onPrimaryContainer,
         )
       }
       Column(modifier = Modifier.weight(1f)) {
         Text(
-          text = player.name,
+          text = fullName,
           style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
           color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
-          text = "${prettyId(player.nationalityId)} · Age ${player.age}",
+          text = "${prettyId(nationalityId)} · Age $age",
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val roleLine =
+          if (archetypeId.isNotBlank()) "${position.name} · ${prettyId(archetypeId)}"
+          else position.name
         Text(
-          text = "${player.position.name} · ${prettyId(player.archetypeId)}",
+          text = roleLine,
           style = MaterialTheme.typography.titleMedium,
           color = DeltaPositive,
         )
+        if (marketValue > 0L) {
+          Text(
+            text = "Market value: ${Currency.formatMarketValue(marketValue)}",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.testTag("profile_market_value"),
+          )
+        }
         if (familySummary.isNotBlank()) {
           Text(
             text = "Family: $familySummary",
@@ -267,17 +338,34 @@ private fun PositionPitch(position: Position) {
 }
 
 @Composable
-private fun Overview(player: Player, save: SaveGame?) {
-  PositionPitch(player.position)
+private fun OverviewAttributes(
+  position: Position,
+  attributes: com.example.domain.model.PlayerAttributes,
+  baseline: Map<String, Double>,
+) {
+  PositionPitch(position)
+  val headlineKeys = KeyAttributes.headline(position)
+  if (headlineKeys.isNotEmpty()) {
+    ProfileCard {
+      CardTitle("Key attributes")
+      headlineKeys.forEach { core ->
+        val level = core.level(attributes)
+        StatLine(
+          label = core.displayName,
+          value = level.toString(),
+          valueColor = attributeColor(level),
+        )
+      }
+    }
+  }
   var collapsed by remember { mutableStateOf(emptySet<String>()) }
   var highlightKeys by rememberSaveable { mutableStateOf(false) }
-  val keyAttributes = KeyAttributes.forPosition(player.position).map { CoreAttribute.of(it) }.toSet()
-  val baseline = save?.attributeBaseline?.values.orEmpty()
+  val keyAttributes = KeyAttributes.forPosition(position).map { CoreAttribute.of(it) }.toSet()
   OutlinedButton(
     onClick = { highlightKeys = !highlightKeys },
     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("profile_highlight_button"),
   ) {
-    Text(if (highlightKeys) "Hide key attributes" else "Highlight key attributes for ${player.position.name}")
+    Text(if (highlightKeys) "Hide key attributes" else "Highlight key attributes for ${position.name}")
   }
   Text(
     "Small numbers show the change since the season began.",
@@ -288,8 +376,8 @@ private fun Overview(player: Player, save: SaveGame?) {
     val cores =
       CoreAttribute.entries.filter {
         it.category == title &&
-          (player.position.isGoalkeeper || title != "Goalkeeping") &&
-          it.exact(player.attributes) != null
+          (position.isGoalkeeper || title != "Goalkeeping") &&
+          it.exact(attributes) != null
       }
     if (cores.isEmpty()) return@forEach
     val open = title !in collapsed
@@ -320,7 +408,7 @@ private fun Overview(player: Player, save: SaveGame?) {
       }
       if (open) {
         cores.forEach { core ->
-          val exact = core.exact(player.attributes) ?: 1.0
+          val exact = core.exact(attributes) ?: 1.0
           val change = baseline[core.name]?.let { exact - it } ?: 0.0
           val changeText =
             when {
@@ -381,7 +469,6 @@ private fun TallyLines(tally: PlayerTally) {
   StatLine("Appearances", tally.appearances.toString())
   StatLine("Goals / Assists", "${tally.goals} / ${tally.assists}")
   StatLine("Tackles / Saves", "${tally.tackles} / ${tally.saves}")
-  StatLine("Expected goals (xG)", String.format(Locale.US, "%.1f", tally.expectedGoals))
   StatLine("Expected assists (xA)", String.format(Locale.US, "%.1f", tally.expectedAssists))
   StatLine("Shots", tally.shots.toString())
   StatLine("Passes completed", "${tally.passesCompleted} / ${tally.passesAttempted}")
@@ -422,6 +509,9 @@ private fun Career(save: SaveGame?) {
           StatLine("Best match rating", String.format(Locale.US, "%.1f", save.bestMatchRating))
         }
       }
+      if (save.marketValueHistory.isNotEmpty()) {
+        MarketValueHistoryCard(save.marketValueHistory)
+      }
       if (save.seasonHistory.isNotEmpty()) {
         ProfileCard {
           CardTitle("Career history")
@@ -447,6 +537,51 @@ private fun Career(save: SaveGame?) {
           season.awards.forEach { Text("Award: $it", style = MaterialTheme.typography.bodyMedium, color = DeltaPositive) }
         }
       }
+  }
+}
+
+@Composable
+private fun ClubPlayerCareer(clubPlayer: ClubPlayer) {
+  ProfileCard {
+    CardTitle("This season")
+    val stats = clubPlayer.seasonStats
+    StatLine("Appearances", stats.appearances.toString())
+    StatLine("Goals / Assists", "${stats.goals} / ${stats.assists}")
+    StatLine("Tackles / Saves", "${stats.tackles} / ${stats.saves}")
+    StatLine("Clean sheets", stats.cleanSheets.toString())
+    if (stats.appearances > 0) {
+      StatLine("Average rating", String.format(Locale.US, "%.1f", stats.averageRating))
+    }
+  }
+  MarketValueHistoryCard(clubPlayer.marketValueHistory)
+}
+
+@Composable
+private fun MarketValueHistoryCard(history: List<MarketValueEntry>) {
+  ProfileCard {
+    CardTitle("Market value history")
+    if (history.isEmpty()) {
+      Text(
+        text = "No value updates yet.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    } else {
+      history.reversed().forEach { entry ->
+        val changeText =
+          when {
+            entry.delta > 0L -> "▲${Currency.formatMarketValue(entry.delta)}  "
+            entry.delta < 0L -> "▼${Currency.formatMarketValue(-entry.delta)}  "
+            else -> ""
+          }
+        StatLine(
+          label = entry.label,
+          value = Currency.formatMarketValue(entry.value),
+          change = changeText,
+          changeColor = if (entry.delta < 0L) Color(0xFFF87171) else DeltaPositive,
+        )
+      }
+    }
   }
 }
 

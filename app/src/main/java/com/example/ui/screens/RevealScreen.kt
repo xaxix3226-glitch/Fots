@@ -336,7 +336,7 @@ fun RevealScreen(
               }
               SummaryDetailRow(
                 label = stringResource(id = R.string.label_family_wealth),
-                value = "$wealthLabel · R${player.money}",
+                value = "$wealthLabel · €${player.money}",
               )
             }
           }

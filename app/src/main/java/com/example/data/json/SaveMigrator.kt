@@ -1,5 +1,7 @@
 package com.example.data.json
 
+import com.example.domain.logic.Currency
+import com.example.domain.logic.MatchStrengthEngine
 import com.example.domain.model.AttributeGroup
 import com.example.domain.model.CURRENT_SAVE_SCHEMA_VERSION
 import com.example.domain.model.MonthlyPlan
@@ -1783,6 +1785,308 @@ internal val MigrationV19ToV20: SaveMigrationStep =
     output.readUtf8()
   }
 
+/**
+ * Default v20 -> v21 migration:
+ * - Updates schemaVersion to 21.
+ * - Converts all saved money fields and R<amount> text bodies from rand to euros at R20 = €1.
+ * - Adds clubSquad = null, marketValue = 0, marketValueHistory = [], lastMarketValuePeriod = "".
+ */
+internal val MigrationV20ToV21: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 20) { rawJson ->
+    val moneyKeys =
+      setOf(
+        "money",
+        "entryFee",
+        "prize",
+        "cost",
+        "monthlyWage",
+        "monthlyPay",
+        "sponsorMonthlyPay",
+        "moneyDelta",
+        "allowanceEarned",
+        "jobEarned",
+      )
+    val textKeys = setOf("body", "lastDaySummary", "replyOutcomeText")
+
+    fun convertObject(r: JsonReader, w: JsonWriter, isRoot: Boolean = false) {
+      r.beginObject()
+      w.beginObject()
+      val seen = mutableSetOf<String>()
+      while (r.hasNext()) {
+        val name = r.nextName()
+        seen.add(name)
+        when {
+          isRoot && name == "schemaVersion" -> {
+            r.skipValue()
+            w.name("schemaVersion").value(21)
+          }
+          name in moneyKeys && r.peek() == JsonReader.Token.NUMBER -> {
+            val randVal = r.nextLong()
+            w.name(name).value(Currency.randToEuro(randVal))
+          }
+          name in textKeys && r.peek() == JsonReader.Token.STRING -> {
+            val txt = r.nextString()
+            w.name(name).value(Currency.rewriteRandTextToEuro(txt))
+          }
+          name == "notices" || name == "scoutNotices" -> {
+            if (r.peek() == JsonReader.Token.BEGIN_ARRAY) {
+              w.name(name)
+              r.beginArray()
+              w.beginArray()
+              while (r.hasNext()) {
+                if (r.peek() == JsonReader.Token.STRING) {
+                  w.value(Currency.rewriteRandTextToEuro(r.nextString()))
+                } else {
+                  copyJsonValue(r, w)
+                }
+              }
+              w.endArray()
+              r.endArray()
+            } else {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+          r.peek() == JsonReader.Token.BEGIN_OBJECT -> {
+            w.name(name)
+            convertObject(r, w, isRoot = false)
+          }
+          r.peek() == JsonReader.Token.BEGIN_ARRAY -> {
+            w.name(name)
+            r.beginArray()
+            w.beginArray()
+            while (r.hasNext()) {
+              if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                convertObject(r, w, isRoot = false)
+              } else {
+                copyJsonValue(r, w)
+              }
+            }
+            w.endArray()
+            r.endArray()
+          }
+          else -> {
+            w.name(name)
+            copyJsonValue(r, w)
+          }
+        }
+      }
+      if (isRoot) {
+        if ("clubSquad" !in seen) w.name("clubSquad").nullValue()
+        if ("marketValue" !in seen) w.name("marketValue").value(0L)
+        if ("marketValueHistory" !in seen) {
+          w.name("marketValueHistory")
+          w.beginArray()
+          w.endArray()
+        }
+        if ("lastMarketValuePeriod" !in seen) w.name("lastMarketValuePeriod").value("")
+      }
+      w.endObject()
+      r.endObject()
+    }
+
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    JsonReader.of(input).use { r ->
+      JsonWriter.of(output).use { w ->
+        w.serializeNulls = true
+        convertObject(r, w, isRoot = true)
+      }
+    }
+    output.readUtf8()
+  }
+
+val MigrationV21ToV22: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 21) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    JsonReader.of(input).use { r ->
+      JsonWriter.of(output).use { w ->
+        w.serializeNulls = true
+        val seen = mutableSetOf<String>()
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          seen.add(name)
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(22)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if ("worldSeeded" !in seen) w.name("worldSeeded").value(false)
+        if ("lastOffSeasonBatchKey" !in seen) w.name("lastOffSeasonBatchKey").value("")
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+private fun backfillKeeperHeightInPlayerObject(r: JsonReader, w: JsonWriter) {
+  var position = ""
+  var firstName = ""
+  var lastName = ""
+  var id = ""
+  var hasHeight = false
+  var heightVal = 0
+  val fields = mutableListOf<Pair<String, String>>()
+
+  r.beginObject()
+  while (r.hasNext()) {
+    val key = r.nextName()
+    val tmp = Buffer()
+    JsonWriter.of(tmp).use { tw ->
+      tw.serializeNulls = true
+      copyJsonValue(r, tw)
+    }
+    val rawVal = tmp.readUtf8()
+    when (key) {
+      "position" -> position = rawVal.trim('"')
+      "firstName" -> firstName = rawVal.trim('"')
+      "lastName" -> lastName = rawVal.trim('"')
+      "id" -> id = rawVal.trim('"')
+      "heightCm" -> {
+        hasHeight = true
+        heightVal = rawVal.toIntOrNull() ?: 0
+      }
+    }
+    if (key != "heightCm") {
+      fields.add(key to rawVal)
+    }
+  }
+  r.endObject()
+
+  val resolvedHeight =
+    if (hasHeight && heightVal > 0) heightVal
+    else if (position == "GK") MatchStrengthEngine.defaultHeightCm(Position.GK, id.ifBlank { "${firstName}_$lastName" })
+    else heightVal
+
+  w.beginObject()
+  for ((key, rawVal) in fields) {
+    w.name(key)
+    JsonReader.of(Buffer().writeUtf8(rawVal)).use { vr -> copyJsonValue(vr, w) }
+  }
+  w.name("heightCm").value(resolvedHeight)
+  w.endObject()
+}
+
+private fun backfillKeeperHeightInClubSquad(r: JsonReader, w: JsonWriter) {
+  if (r.peek() == JsonReader.Token.NULL) {
+    r.nextNull<Unit>()
+    w.nullValue()
+    return
+  }
+  r.beginObject()
+  w.beginObject()
+  while (r.hasNext()) {
+    val key = r.nextName()
+    w.name(key)
+    if (key == "players" && r.peek() == JsonReader.Token.BEGIN_ARRAY) {
+      r.beginArray()
+      w.beginArray()
+      while (r.hasNext()) {
+        if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+          backfillKeeperHeightInPlayerObject(r, w)
+        } else {
+          copyJsonValue(r, w)
+        }
+      }
+      w.endArray()
+      r.endArray()
+    } else {
+      copyJsonValue(r, w)
+    }
+  }
+  w.endObject()
+  r.endObject()
+}
+
+val MigrationV22ToV23: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 22) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    JsonReader.of(input).use { r ->
+      JsonWriter.of(output).use { w ->
+        w.serializeNulls = true
+        r.beginObject()
+        w.beginObject()
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(23)
+            }
+            "player" -> {
+              w.name("player")
+              if (r.peek() == JsonReader.Token.BEGIN_OBJECT) {
+                backfillKeeperHeightInPlayerObject(r, w)
+              } else {
+                copyJsonValue(r, w)
+              }
+            }
+            "clubSquad" -> {
+              w.name("clubSquad")
+              backfillKeeperHeightInClubSquad(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
+val MigrationV23ToV24: SaveMigrationStep =
+  SaveMigrationStep(fromVersion = 23) { rawJson ->
+    val input = Buffer().writeUtf8(rawJson)
+    val output = Buffer()
+    JsonReader.of(input).use { r ->
+      JsonWriter.of(output).use { w ->
+        w.serializeNulls = true
+        r.beginObject()
+        w.beginObject()
+        var hasLeagueSeasons = false
+        while (r.hasNext()) {
+          val name = r.nextName()
+          when (name) {
+            "schemaVersion" -> {
+              r.skipValue()
+              w.name("schemaVersion").value(24)
+            }
+            "leagueSeasons" -> {
+              hasLeagueSeasons = true
+              w.name("leagueSeasons")
+              copyJsonValue(r, w)
+            }
+            else -> {
+              w.name(name)
+              copyJsonValue(r, w)
+            }
+          }
+        }
+        if (!hasLeagueSeasons) {
+          w.name("leagueSeasons").beginObject().endObject()
+        }
+        w.endObject()
+        r.endObject()
+      }
+    }
+    output.readUtf8()
+  }
+
 private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
   listOf(
     MigrationV1ToV2,
@@ -1804,6 +2108,10 @@ private val ALL_MIGRATION_STEPS: List<SaveMigrationStep> =
     MigrationV17ToV18,
     MigrationV18ToV19,
     MigrationV19ToV20,
+    MigrationV20ToV21,
+    MigrationV21ToV22,
+    MigrationV22ToV23,
+    MigrationV23ToV24,
   )
 
 fun defaultSaveMigrator(): SaveMigrator =

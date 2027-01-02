@@ -222,8 +222,8 @@ class Stage8Engine(
           val updated = (player.money + delta).coerceAtLeast(0L)
           val actual = updated - player.money
           player = player.copy(money = updated)
-          if (actual > 0L) summaryParts.add("+R$actual")
-          else if (actual < 0L) summaryParts.add("-R${-actual}")
+          if (actual > 0L) summaryParts.add("+€$actual")
+          else if (actual < 0L) summaryParts.add("-€${-actual}")
         }
         ScenarioEffectType.COACH_TRUST -> {
           if (hasClub) {

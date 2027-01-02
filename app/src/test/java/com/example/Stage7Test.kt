@@ -452,7 +452,7 @@ class Stage7Test {
       s7.applyEndOfMonthLifecycle(eng16.copy(coachTrust = 46), 12, 17, "2033-01-01", true, 1, false, false, false, 0, 0, Random(1))
     assertNotNull(eng17.proContractOffer)
     assertTrue(eng17.proContractOffer!!.isPromiseHonoured)
-    assertEquals(12_000L, eng17.proContractOffer!!.monthlyWage)
+    assertEquals(600L, eng17.proContractOffer!!.monthlyWage)
 
     // Ask for more outcomes across seeds & once-only guard
     val outcomes = (1..200).map { s7.askForMoreWage(eng17, "2033-01-01T00:00:00Z", Random(it)).outcome }

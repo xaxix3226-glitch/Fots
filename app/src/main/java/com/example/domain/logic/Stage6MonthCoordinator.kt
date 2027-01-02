@@ -34,6 +34,7 @@ import com.example.domain.model.MONTHLY_ENERGY_RECOVERY
 import com.example.domain.model.MONTHLY_SLOT_COUNT
 import com.example.domain.model.MONTH_DURATION_DAYS
 import com.example.domain.model.MatchContextType
+import com.example.domain.model.MatchPlayerStatLine
 import com.example.domain.model.MentalityAttributes
 import com.example.domain.model.MonthCommentTemplate
 import com.example.domain.model.MonthReport
@@ -122,7 +123,7 @@ class Stage6MonthCoordinator(
 
   fun rollTournamentOffers(rng: Random = Random.Default): List<TournamentOffer> {
     val count = rng.nextInt(0, 3) // 0-2 monthly
-    val entryOptions = listOf(30L, 60L, 100L, 150L)
+    val entryOptions = listOf(2L, 3L, 5L, 8L)
     val names = tournamentCatalog.names.shuffled(rng)
     return List(count) { idx ->
       val name = names.getOrElse(idx) { tournamentCatalog.names[rng.nextInt(tournamentCatalog.names.size)] }
@@ -275,6 +276,15 @@ class Stage6MonthCoordinator(
       return EnterTournamentResult.Blocked("Not enough money for entry fee.")
     }
 
+    val teamName = tournamentTeamName(player)
+    val tournamentSeed = rng.nextLong()
+    val (teams, remainingIds) =
+      LeagueAndRivalsEngine.initializeTournamentBracket(
+        userTeamName = teamName,
+        player = player,
+        totalDays = offer.totalDays,
+        seed = tournamentSeed,
+      )
     val newMoney = if (coachPays) player.money else (player.money - offer.entryFee).coerceAtLeast(0L)
     val tournament =
       ActiveTournamentState(
@@ -284,8 +294,10 @@ class Stage6MonthCoordinator(
         currentDay = 1,
         entryFee = offer.entryFee,
         paidByCoach = coachPays,
-        seed = rng.nextLong(),
-        teamName = tournamentTeamName(player),
+        seed = tournamentSeed,
+        teamName = teamName,
+        teams = teams,
+        remainingTeamIds = remainingIds,
       )
     return EnterTournamentResult.Entered(
       updatedSave =
@@ -310,15 +322,28 @@ class Stage6MonthCoordinator(
     if (tournament.finished || save.activeTournamentMatch != null) return save
     val player = save.player
 
+    val pairIdx = tournament.remainingTeamIds.indexOf("t_team_0")
+    val oppId =
+      if (pairIdx >= 0) {
+        val partnerIdx = if (pairIdx % 2 == 0) pairIdx + 1 else pairIdx - 1
+        tournament.remainingTeamIds.getOrNull(partnerIdx)
+      } else {
+        null
+      }
+    val oppTeam = oppId?.let { id -> tournament.teams.firstOrNull { it.id == id } }
+    val userTeam = tournament.teams.firstOrNull { it.id == "t_team_0" }
+
     val newEnergy = (player.energy + mode.energyDelta).coerceIn(0, 100)
     if (mode == TournamentDayMode.REST) {
       // Team plays without you; result decided by strength.
       val rng = Random(tournament.seed xor (tournament.currentDay.toLong() * 7919L))
       val base = 3.0 + (player.age - 12) * 1.2
-      val teamStr = (base + rng.nextInt(-2, 3)).roundToInt().coerceIn(1, 25)
-      val oppStr = (base + rng.nextInt(-2, 3)).roundToInt().coerceIn(1, 25)
+      val teamStr = userTeam?.strength ?: (base + rng.nextInt(-2, 3)).roundToInt().coerceIn(1, 25)
+      val oppStr = oppTeam?.strength ?: (base + rng.nextInt(-2, 3)).roundToInt().coerceIn(1, 25)
       val winChance = (0.5 + (teamStr - oppStr) * 0.08).coerceIn(0.15, 0.85)
       val won = rng.nextDouble() < winChance
+      val homeGoals = if (won) rng.nextInt(1, 4) else rng.nextInt(0, 2)
+      val awayGoals = if (won) rng.nextInt(0, homeGoals) else rng.nextInt(homeGoals + 1, homeGoals + 3)
       val nextSave =
         save.copy(
           schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
@@ -330,13 +355,19 @@ class Stage6MonthCoordinator(
         won = won,
         matchRating = null,
         summaryText =
-          if (won) "You rested. Your team won without you."
-          else "You rested. Your team was knocked out.",
+          if (won) "You rested. Your team won without you ($homeGoals–$awayGoals)."
+          else "You rested. Your team was knocked out ($homeGoals–$awayGoals).",
         savedAtIso = savedAtIso,
+        userHomeGoals = homeGoals,
+        userAwayGoals = awayGoals,
+        userShootoutWin = null,
+        userStatLine = null,
       )
     }
 
     val matchSeed = tournament.seed xor (tournament.currentDay.toLong() * 104729L)
+    val oppStrength = oppTeam?.strength ?: tournamentOpponentStrength(player.age, tournament.currentDay, matchSeed)
+    val oppName = oppTeam?.name ?: "Opponent"
     val match =
       matchEngine.startMatch(
         matchId = "${tournament.id}_day_${tournament.currentDay}",
@@ -349,7 +380,11 @@ class Stage6MonthCoordinator(
         seed = matchSeed,
         scenarioSuccessModifier = save.nextMatchSuccessMod,
         competitionName = tournament.name,
-        opponentStrengthOverride = tournamentOpponentStrength(player.age, tournament.currentDay, matchSeed),
+        teamName = tournament.teamName.ifBlank { tournamentTeamName(player) },
+        opponentName = oppName,
+        opponentStrengthOverride = oppStrength,
+        squad = userTeam?.players.orEmpty(),
+        opponentSquad = oppTeam?.players.orEmpty(),
       )
 
     val updatedSave =
@@ -394,12 +429,30 @@ class Stage6MonthCoordinator(
       val scout = stage7Engine.rollScoutEncounter(intermediate, isTournament = true, lastFormRating = match.rating, rng = scoutRng)
       intermediate = applyScoutOutcomeToSave(intermediate, scout)
     }
+    val userLine =
+      MatchPlayerStatLine(
+        playerId = LeagueAndRivalsEngine.USER_PLAYER_ID,
+        playerName = updatedPlayer.name,
+        teamId = "t_team_0",
+        position = updatedPlayer.position,
+        goals = match.goalsScored,
+        assists = match.assists,
+        tackles = match.tacklesWon,
+        saves = match.savesMade,
+        rating = match.rating,
+        started = match.isStarterRole,
+        isUser = true,
+      )
     return finishTournamentDay(
       save = intermediate,
       won = won,
       matchRating = match.rating,
       summaryText = summary,
       savedAtIso = savedAtIso,
+      userHomeGoals = match.teamGoals,
+      userAwayGoals = match.oppGoals,
+      userShootoutWin = match.wonByShootout,
+      userStatLine = userLine,
     )
   }
 
@@ -415,8 +468,13 @@ class Stage6MonthCoordinator(
     matchRating: Double?,
     summaryText: String,
     savedAtIso: String,
+    userHomeGoals: Int = if (won) 1 else 0,
+    userAwayGoals: Int = if (won) 0 else 1,
+    userShootoutWin: Boolean? = null,
+    userStatLine: MatchPlayerStatLine? = null,
   ): SaveGame {
     val tournament = save.activeTournament ?: return save
+    if (tournament.finished) return save
     var player = save.player
     var rep = player.reputation
     var vis = player.hiddenScoutVisibility
@@ -431,8 +489,20 @@ class Stage6MonthCoordinator(
       vis += 2
     }
 
-    val updatedRatings = if (matchRating != null) tournament.matchRatings + matchRating else tournament.matchRatings
     val injured = player.injuries.any { it.daysRemaining > 0 }
+    val progressedTournament =
+      LeagueAndRivalsEngine.advanceTournamentRoundAndMaybeFinish(
+        state = tournament,
+        userWonMatch = won,
+        userHomeGoals = userHomeGoals,
+        userAwayGoals = userAwayGoals,
+        userShootoutWin = userShootoutWin,
+        userStatLine = userStatLine,
+        userWithdrewInjured = injured && won && !tournament.isFinal,
+        seed = tournament.seed,
+      )
+
+    val updatedRatings = if (matchRating != null) progressedTournament.matchRatings + matchRating else progressedTournament.matchRatings
     val updatedTournament =
       when {
         won && tournament.isFinal -> {
@@ -440,25 +510,25 @@ class Stage6MonthCoordinator(
           money += tournament.entryFee * 3L
           rep += 5
           vis += 10
-          tournament.copy(
+          progressedTournament.copy(
             matchRatings = updatedRatings,
             wonTrophy = true,
             finished = true,
-            lastDaySummary = "$summaryText · Champion! +R${tournament.entryFee * 3L}",
+            lastDaySummary = "$summaryText · Champion! +€${tournament.entryFee * 3L}",
           )
         }
         !won && tournament.isFinal -> {
           // Runner-up: 1x entry prize.
           money += tournament.entryFee
-          tournament.copy(
+          progressedTournament.copy(
             matchRatings = updatedRatings,
             eliminated = true,
             finished = true,
-            lastDaySummary = "$summaryText · Runner-up +R${tournament.entryFee}",
+            lastDaySummary = "$summaryText · Runner-up +€${tournament.entryFee}",
           )
         }
         !won || injured -> {
-          tournament.copy(
+          progressedTournament.copy(
             matchRatings = updatedRatings,
             eliminated = true,
             finished = true,
@@ -466,7 +536,7 @@ class Stage6MonthCoordinator(
           )
         }
         else -> {
-          tournament.copy(
+          progressedTournament.copy(
             currentDay = tournament.currentDay + 1,
             matchRatings = updatedRatings,
             lastDaySummary = summaryText,
@@ -482,6 +552,7 @@ class Stage6MonthCoordinator(
       )
 
     val trophyEarned = if (won && tournament.isFinal) 1 else 0
+    val monthYearLabel = GameCalendar.formatMonthYear(player.gameDate)
     val newTrophyEntry =
       when {
         won && tournament.isFinal ->
@@ -489,7 +560,7 @@ class Stage6MonthCoordinator(
             id = "${tournament.id}_${tournament.seed}_${player.gameDate}_${save.trophies.size}",
             kind = TrophyKind.TROPHY,
             tournamentName = tournament.name,
-            monthYear = GameCalendar.formatMonthYear(player.gameDate),
+            monthYear = monthYearLabel,
             age = player.age,
             team = tournament.teamName.ifBlank { tournamentTeamName(player) },
             averageRating = updatedRatings.takeIf { it.isNotEmpty() }?.average(),
@@ -499,7 +570,7 @@ class Stage6MonthCoordinator(
             id = "${tournament.id}_${tournament.seed}_${player.gameDate}_${save.trophies.size}",
             kind = TrophyKind.MEDAL,
             tournamentName = tournament.name,
-            monthYear = GameCalendar.formatMonthYear(player.gameDate),
+            monthYear = monthYearLabel,
             age = player.age,
             team = tournament.teamName.ifBlank { tournamentTeamName(player) },
             averageRating = updatedRatings.takeIf { it.isNotEmpty() }?.average(),
@@ -509,6 +580,27 @@ class Stage6MonthCoordinator(
     val updatedTrophies =
       if (newTrophyEntry != null) listOf(newTrophyEntry) + save.trophies else save.trophies
 
+    val (updatedHistory, updatedTotals) =
+      if (updatedTournament.finished) {
+        val record =
+          LeagueAndRivalsEngine.buildHistoryRecord(
+            state = updatedTournament,
+            monthYear = monthYearLabel,
+            age = player.age,
+          )
+        if (save.tournamentHistory.none { it.id == record.id }) {
+          LeagueAndRivalsEngine.appendTournamentHistory(
+            existing = save.tournamentHistory,
+            existingTotals = save.tournamentHistoryTotals,
+            record = record,
+          )
+        } else {
+          save.tournamentHistory to save.tournamentHistoryTotals
+        }
+      } else {
+        save.tournamentHistory to save.tournamentHistoryTotals
+      }
+
     return save.copy(
       schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
       savedAtIso = savedAtIso,
@@ -516,6 +608,8 @@ class Stage6MonthCoordinator(
       activeTournament = updatedTournament,
       totalTrophiesWon = save.totalTrophiesWon + trophyEarned,
       trophies = updatedTrophies,
+      tournamentHistory = updatedHistory,
+      tournamentHistoryTotals = updatedTotals,
     )
   }
 
@@ -828,6 +922,9 @@ class Stage6MonthCoordinator(
                   teamStrengthOverride = stage7Engine.matchStrength(player.age, club, leagueRng),
                   opponentStrengthOverride =
                     stage7Engine.matchStrength(player.age, stage7Engine.findClubByName(opponentClubName) ?: club, leagueRng),
+                  teamClubPlayers = currentSave.clubSquad?.playersAt(com.example.domain.model.SquadLevel.forSave(currentSave)).orEmpty(),
+                  teamFormationId = FormationStyle.forClub(club.id).id,
+                  oppFormationId = FormationStyle.forClub((stage7Engine.findClubByName(opponentClubName) ?: club).id).id,
                 )
               val pausedSave =
                 currentSave.copy(
@@ -1107,6 +1204,8 @@ class Stage6MonthCoordinator(
     if (isLeagueMatch) {
       val result = LeagueResult(match.opponentName, match.teamGoals, match.oppGoals)
       updated = playLeagueRounds(updated, run.startDate, run.leagueMatchesAttempted, 1, result)
+      val clubName = stage7Engine?.getClub(updated)?.name ?: match.teamName.ifBlank { "Club" }
+      updated = InboxEngine.addLeagueMatchTeamNews(updated, clubName, match.opponentName, match.teamGoals, match.oppGoals)
     }
 
     if (!isLeagueMatch && stage7Engine != null) {
@@ -1164,11 +1263,26 @@ class Stage6MonthCoordinator(
     val club = engine.getClub(save) ?: return save
     val clubs = engine.getActiveClubs()
     var league = AcademyLeagueTable.current(save, club, clubs, AcademyLeagueTable.seasonOf(monthStart))
+    var updatedSave = save
     repeat(rounds) { offset ->
+      val beforeRow = league.table.firstOrNull { it.clubId == club.id }
       val rng = Random("${save.activeMonthRun?.seed}:$monthStart:${firstRound + offset}".hashCode().toLong())
       league = AcademyLeagueTable.playRound(league, clubs, save.player.age, rng, result)
+      if (result == null && beforeRow != null) {
+        val afterRow = league.table.firstOrNull { it.clubId == club.id }
+        if (afterRow != null && afterRow.played > beforeRow.played) {
+          val gf = afterRow.goalsFor - beforeRow.goalsFor
+          val ga = afterRow.goalsAgainst - beforeRow.goalsAgainst
+          val word = when {
+            gf > ga -> "won"
+            gf < ga -> "lost"
+            else -> "drew"
+          }
+          updatedSave = InboxEngine.addTeamNewsMessage(updatedSave, club.name, word, "$gf–$ga")
+        }
+      }
     }
-    return save.copy(academyLeague = league)
+    return updatedSave.copy(academyLeague = league)
   }
 
   private fun finalizeMonthRun(
@@ -1378,11 +1492,11 @@ class Stage6MonthCoordinator(
 
     val monthTally = endSave.monthTally
     var seasonRecord: SeasonRecord? = null
-    if (monthNumber == SeasonAwards.SEASON_END_MONTH) {
+      if (monthNumber == SeasonAwards.SEASON_END_MONTH) {
       val teamName = stage7Engine?.getClub(save)?.name ?: tournamentTeamName(save.player)
       val (closed, record) =
         SeasonAwards.closeSeason(endSave, startDate.substringBefore('-').toInt(), teamName, isPro)
-      endSave = closed
+      endSave = ClubSquadEngine.startNewSeasonForSquad(closed)
       seasonRecord = record
     }
     // Rounds you missed altogether (for example through injury) are still played by the clubs.
@@ -1391,6 +1505,32 @@ class Stage6MonthCoordinator(
       endSave = playLeagueRounds(endSave, startDate, leagueMatchesAttempted + 1, missed)
     }
     endSave = endSave.copy(monthTally = PlayerTally())
+
+    // Pay active sponsor & generate monthly inbox messages once per new calendar month (never weekly, never on reopen).
+    val (afterSponsor, sponsorEarned) =
+      if (!isPro) InboxEngine.payMonthlySponsor(endSave) else endSave to 0L
+    val sponsorNotices = if (sponsorEarned > 0L) listOf("Sponsor deal paid €${sponsorEarned}.") else emptyList()
+    endSave =
+      if (!isPro) {
+        InboxEngine.generateMonthlyMessages(
+          save = afterSponsor,
+          teamNewsLine = null,
+          coachSelected = if (afterSponsor.clubId != null && leagueMatchesAttempted > 0) leagueMatchesPlayed > 0 else null,
+          schoolReportSummary = null,
+          recoveredInjuryNames = recoveredInjuryNames,
+          rng = rng,
+        )
+      } else {
+        afterSponsor
+      }
+
+    val nextMonth = advance.nextIsoDate.substring(5, 7).toIntOrNull()
+    val clubNow = stage7Engine?.getClub(endSave)
+    if (nextMonth == 1) {
+      endSave = ClubSquadEngine.ageSquadForNewYear(endSave)
+    }
+    endSave = ClubSquadEngine.ensureClubSquad(endSave, clubNow)
+    endSave = ClubSquadEngine.updateMarketValuesIfDue(endSave, clubNow)
 
     val report =
       MonthReport(
@@ -1406,7 +1546,7 @@ class Stage6MonthCoordinator(
         majorInjuryLossAttribute = majorInjuryLossAttribute,
         comment = commentText,
         isSelfComment = speaker == CommentSpeaker.SELF,
-        moneyDelta = allowance + jobPay,
+        moneyDelta = allowance + jobPay + sponsorEarned,
         allowanceEarned = allowance,
         jobPayEarned = jobPay,
         schoolAfter = if (inSchool) endSave.player.school else null,
@@ -1417,7 +1557,7 @@ class Stage6MonthCoordinator(
         reportCard = reportCard,
         leagueMatchesPlayed = leagueMatchesPlayed,
         leagueMatchSummaries = leagueMatchSummaries,
-        stage7Notices = scoutEventsThisMonth + lifecycleNotices,
+        stage7Notices = scoutEventsThisMonth + lifecycleNotices + sponsorNotices,
         tally = monthTally,
         season = seasonRecord,
         drillSummaries = drillResult.summaries,
@@ -1519,9 +1659,9 @@ class Stage6MonthCoordinator(
 
     fun allowanceFor(wealth: FamilyWealth): Long =
       when (wealth) {
-        FamilyWealth.STRUGGLING -> 20L
-        FamilyWealth.COMFORTABLE -> 80L
-        FamilyWealth.WEALTHY -> 250L
+        FamilyWealth.STRUGGLING -> 1L
+        FamilyWealth.COMFORTABLE -> 4L
+        FamilyWealth.WEALTHY -> 13L
       }
 
     fun interleavePlanSlots(slots: List<PlanSlot>): List<PlanSlot> {

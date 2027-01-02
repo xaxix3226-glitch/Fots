@@ -140,7 +140,7 @@ class ProCareerEngine(
             ProMessage(
               id = "fa_${club.id}_${date}_$idx",
               title = "Contract offer: ${club.name}",
-              body = "${club.name} (${Stage7Engine.divisionLabel(club)}) offered a $years-year deal at R$wage/month.",
+              body = "${club.name} (${Stage7Engine.divisionLabel(club)}) offered a $years-year deal at €$wage/month.",
               type = ProMessageType.FREE_AGENT_OFFER,
               dateLabel = GameCalendar.formatMonthYear(date),
               unread = true,
@@ -187,7 +187,7 @@ class ProCareerEngine(
             ProMessage(
               id = "xfer_${club.id}_${date}_$idx",
               title = "Transfer offer: ${club.name}",
-              body = "${club.name} (${Stage7Engine.divisionLabel(club)}) want to sign you for $years years on R$wage/month.",
+              body = "${club.name} (${Stage7Engine.divisionLabel(club)}) want to sign you for $years years on €$wage/month.",
               type = ProMessageType.TRANSFER_OFFER,
               dateLabel = GameCalendar.formatMonthYear(date),
               unread = true,
@@ -543,6 +543,7 @@ class ProCareerEngine(
             if (didStart) "${activeClub.name} · Week ${run.weekNumber}"
             else "${activeClub.name} · Week ${run.weekNumber} (Sub)"
 
+          val firstTeamPlayers = currentSave.clubSquad?.playersAt(com.example.domain.model.SquadLevel.FIRST_TEAM).orEmpty()
           val match =
             matchEngine.startMatch(
               matchId = "pro_${run.startDate}_w${run.weekNumber}",
@@ -564,6 +565,8 @@ class ProCareerEngine(
               teamStrengthOverride = teamStrength,
               opponentStrengthOverride = oppStrength,
               bootsSuccessModifier = ShopEngine.bestBootsBonus(currentSave),
+              teamClubPlayers = firstTeamPlayers,
+              teamFormationId = FormationStyle.forClub(activeClub.id).id,
             )
 
           val paused =
@@ -1067,7 +1070,29 @@ class ProCareerEngine(
           ),
       ).recordMatch(match)
 
-    return advanceProRun(updated, savedAtIso)
+    val clubName = getClubById(updated, nextClubId)?.name ?: match.teamName.ifBlank { "Club" }
+    val withSquadStats =
+      ClubSquadEngine.recordLeagueMatchStats(
+        save = updated,
+        level = com.example.domain.model.SquadLevel.FIRST_TEAM,
+        clubWon = match.teamGoals > match.oppGoals,
+        clubDrawn = match.teamGoals == match.oppGoals,
+        goalsFor = match.teamGoals,
+        goalsAgainst = match.oppGoals,
+        userPlayed = true,
+        userGoals = match.goalsScored,
+        userAssists = match.assists,
+        seed = match.seed,
+      )
+    val withTeamNews =
+      InboxEngine.addLeagueMatchTeamNews(
+        save = withSquadStats,
+        clubName = clubName,
+        opponentName = match.opponentName,
+        teamGoals = match.teamGoals,
+        oppGoals = match.oppGoals,
+      )
+    return advanceProRun(withTeamNews, savedAtIso)
   }
 
   private fun finalizeProRun(
@@ -1312,7 +1337,7 @@ class ProCareerEngine(
                 ProMessage(
                   id = "renew_${contractClub.id}_$nextYear",
                   title = "Contract renewal offer",
-                  body = "${contractClub.name} offered a $years-year extension on R$wage/month.",
+                  body = "${contractClub.name} offered a $years-year extension on €$wage/month.",
                   type = ProMessageType.RENEWAL_OFFER,
                   dateLabel = GameCalendar.formatMonthYear(nextIsoDate),
                   unread = true,
@@ -1575,19 +1600,7 @@ class ProCareerEngine(
             }
           val (withSponsor, sponsorEarned) = InboxEngine.payMonthlySponsor(relHandled)
           val sponsorNotices =
-            if (sponsorEarned > 0L) listOf("Sponsor deal paid R$sponsorEarned.") else emptyList()
-          val lastSummary = matchSummaries.lastOrNull()
-          val teamNewsLine =
-            if (!lastSummary.isNullOrBlank() && nextActiveClubId != null) {
-              val clubName = getClubById(save, nextActiveClubId)?.name ?: "Club"
-              val normalized = lastSummary.trimEnd('.')
-              when {
-                normalized.contains(clubName) -> "$normalized."
-                else -> "$clubName: $normalized."
-              }
-            } else {
-              null
-            }
+            if (sponsorEarned > 0L) listOf("Sponsor deal paid €$sponsorEarned.") else emptyList()
           val withInbox =
             InboxEngine.generateMonthlyMessages(
               save = withSponsor.copy(
@@ -1596,17 +1609,25 @@ class ProCareerEngine(
                   moneyDelta = (withSponsor.lastMonthReport.moneyDelta) + sponsorEarned,
                 )
               ),
-              teamNewsLine = teamNewsLine,
+              teamNewsLine = null,
               recoveredInjuryNames = run.recoveredInjuryNames,
               rng = rng,
             )
-          if (month != SeasonAwards.SEASON_END_MONTH) {
-            withInbox.copy(monthTally = PlayerTally())
-          } else {
-            val (archived, record) =
-              SeasonAwards.closeSeason(withInbox, run.startDate.substringBefore('-').toInt(), "Senior football", isPro = true)
-            archived.copy(monthTally = PlayerTally(), lastMonthReport = archived.lastMonthReport?.copy(season = record))
-          }
+          val rolledSquad =
+            if (month != SeasonAwards.SEASON_END_MONTH) {
+              withInbox.copy(monthTally = PlayerTally())
+            } else {
+              val (archived, record) =
+                SeasonAwards.closeSeason(withInbox, run.startDate.substringBefore('-').toInt(), "Senior football", isPro = true)
+              ClubSquadEngine.startNewSeasonForSquad(
+                archived.copy(monthTally = PlayerTally(), lastMonthReport = archived.lastMonthReport?.copy(season = record))
+              )
+            }
+          val nextMonthNum = rolledSquad.player.gameDate.substring(5, 7).toIntOrNull()
+          val clubNow = getClubById(rolledSquad, rolledSquad.proCareer?.activeClubId ?: rolledSquad.clubId)
+          val aged = if (nextMonthNum == 1) ClubSquadEngine.ageSquadForNewYear(rolledSquad) else rolledSquad
+          val ensured = ClubSquadEngine.ensureClubSquad(aged, clubNow)
+          ClubSquadEngine.updateMarketValuesIfDue(ensured, clubNow)
         }
       }
 
@@ -1857,7 +1878,7 @@ class ProCareerEngine(
           ProMessage(
             id = "renewed_${targetClubId}_${save.player.gameDate}",
             title = "Contract extended",
-            body = "Signed a $years-year renewal with $targetName until June $newEndYear (R${msg.monthlyWage}/month).",
+            body = "Signed a $years-year renewal with $targetName until June $newEndYear (€${msg.monthlyWage}/month).",
             type = ProMessageType.INFO,
             dateLabel = dateLabel,
             unread = false,
@@ -2012,7 +2033,7 @@ class ProCareerEngine(
       ProMessage(
         id = "signed_${targetClubId}_${save.player.gameDate}",
         title = "Signed for $targetName",
-        body = "Signed a $years-year contract at $targetName on R$monthlyWage/month until June $endYear.",
+        body = "Signed a $years-year contract at $targetName on €$monthlyWage/month until June $endYear.",
         type = ProMessageType.INFO,
         dateLabel = dateLabel,
         unread = false,

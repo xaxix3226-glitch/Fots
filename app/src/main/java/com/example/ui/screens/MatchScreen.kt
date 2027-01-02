@@ -2,14 +2,18 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -19,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -45,6 +50,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -247,14 +254,14 @@ fun MatchScreen(
                     ),
                   colors =
                     ButtonDefaults.outlinedButtonColors(
-                      containerColor =
-                        if (feedSpeed == 2) TealContainer else MaterialTheme.colorScheme.surface,
+                      containerColor = MaterialTheme.colorScheme.background,
                       contentColor =
-                        if (feedSpeed == 2) TealOnContainer else MaterialTheme.colorScheme.onBackground,
+                        if (feedSpeed == 2) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                   modifier =
                     Modifier
-                      .widthIn(min = 76.dp)
+                      .weight(1f)
                       .heightIn(min = 48.dp)
                       .testTag("match_speed_button"),
                 ) {
@@ -262,7 +269,7 @@ fun MatchScreen(
                     text =
                       if (feedSpeed == 2) stringResource(id = R.string.label_match_speed_2x)
                       else stringResource(id = R.string.label_match_speed_1x),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.labelLarge,
                   )
                 }
                 OutlinedButton(
@@ -272,7 +279,8 @@ fun MatchScreen(
                   border = BorderStroke(1.dp, NavyOutline),
                   colors =
                     ButtonDefaults.outlinedButtonColors(
-                      contentColor = MaterialTheme.colorScheme.onBackground,
+                      containerColor = MaterialTheme.colorScheme.background,
+                      contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                   modifier =
                     Modifier
@@ -325,77 +333,192 @@ fun MatchScreen(
           )
         }
         else -> {
+          val strikerLayout =
+            if (
+              match.phase == MatchPhase.LIVE &&
+              currentMoment != null &&
+              match.positionGroup == MomentGroup.ATT
+            ) {
+              StrikerPitchLayouts.layoutFor(currentMoment.id)
+            } else {
+              null
+            }
+
           Column(
             modifier =
               Modifier
                 .fillMaxSize()
-                .widthIn(max = 560.dp)
-                .padding(horizontal = 24.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .widthIn(max = 560.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
           ) {
-            ScoreboardHeaderCard(
-              match = match,
-              displayMinute = currentMinute,
-              timerEnabled = timerEnabled,
-              showTimerSwitch = true,
-              onTimerToggled = onTimerToggled,
-            )
-
-            if (match.phase == MatchPhase.HALF_TIME) {
-              HalfTimeCard(
+            Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+              ScoreboardHeaderCard(
                 match = match,
-                isBusy = isBusy,
-                onHalfTimeChoiceSelected = onHalfTimeChoiceSelected,
-              )
-            } else if (currentMoment != null) {
-              MomentDecisionCard(
-                currentMinute = currentMinute,
-                scheduled = scheduled,
-                currentMoment = currentMoment,
-                contextLine = contextLine,
-                choicePercents = choicePercents,
-                choiceStats = choiceStats,
-                lastResult = match.momentRatingDeltas.lastOrNull(),
-                isBigActive = isBigActive,
+                displayMinute = currentMinute,
                 timerEnabled = timerEnabled,
-                secondsLeft = secondsLeft,
-                isBusy = isBusy,
-                onChoiceSelected = onChoiceSelected,
+                showTimerSwitch = match.phase == MatchPhase.LIVE && isBigActive,
+                onTimerToggled = onTimerToggled,
               )
             }
 
-            Text(
-              text = stringResource(id = R.string.label_match_commentary),
-              style = MaterialTheme.typography.titleSmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Surface(
-              shape = MaterialTheme.shapes.medium,
-              color = MaterialTheme.colorScheme.surface,
-              border = BorderStroke(1.dp, NavyOutlineSubtle),
-              modifier = Modifier.fillMaxWidth().weight(1f),
-            ) {
-              LazyColumn(
-                state = liveLogListState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            if (match.phase == MatchPhase.HALF_TIME) {
+              Column(
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
               ) {
-                itemsIndexed(match.commentaryLog) { idx, entry ->
-                  if (idx > 0) HorizontalDivider(color = NavyOutlineSubtle)
+                HalfTimeCard(
+                  match = match,
+                  isBusy = isBusy,
+                  onHalfTimeChoiceSelected = onHalfTimeChoiceSelected,
+                )
+              }
+            } else if (strikerLayout != null && currentMoment != null) {
+              Column(
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+              ) {
+                StrikerPitchView(layout = strikerLayout)
+                Column(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  if (contextLine != null) {
+                    Surface(
+                      shape = MaterialTheme.shapes.small,
+                      color = TealContainer,
+                      modifier = Modifier.fillMaxWidth(),
+                    ) {
+                      Text(
+                        text = contextLine,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = TealOnContainer,
+                        modifier =
+                          Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("match_context_line"),
+                      )
+                    }
+                  }
+                  if (scheduled?.isChained == true && match.momentRatingDeltas.isNotEmpty()) {
+                    val lastResult = match.momentRatingDeltas.last()
+                    Text(
+                      text =
+                        stringResource(
+                          id = if (lastResult.succeeded) R.string.label_match_last_good else R.string.label_match_last_bad,
+                          lastResult.choiceLabel,
+                        ),
+                      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                      color = if (lastResult.succeeded) DeltaPositive else DeltaNegative,
+                      modifier = Modifier.testTag("match_last_result"),
+                    )
+                  }
                   Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = if (idx > 0) 6.dp else 0.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                   ) {
                     Text(
-                      text = stringResource(id = R.string.label_match_minute_format, entry.minute),
-                      style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                      color = MaterialTheme.colorScheme.primary,
+                      text = currentMoment.situation,
+                      style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                      color = MaterialTheme.colorScheme.onBackground,
+                      modifier = Modifier.weight(1f).testTag("match_moment_situation"),
                     )
-                    Text(
-                      text = entry.text,
-                      style = MaterialTheme.typography.bodyMedium,
-                      color = logColor(entry.tone),
-                    )
+                    if (isBigActive && timerEnabled) {
+                      Text(
+                        text = stringResource(id = R.string.label_match_timer_countdown_format, secondsLeft),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (secondsLeft <= 3) DeltaNegative else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp).testTag("match_timer_countdown"),
+                      )
+                    }
+                  }
+                  StrikerChoiceList(
+                    currentMoment = currentMoment,
+                    choicePercents = choicePercents,
+                    choiceStats = choiceStats,
+                    isBusy = isBusy,
+                    onChoiceSelected = onChoiceSelected,
+                  )
+                }
+              }
+            } else {
+              // Non-striker moments keep their existing card; between moments, the match feed takes the pitch's place.
+              Column(
+                modifier =
+                  Modifier
+                    .weight(1f)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                if (currentMoment != null) {
+                  MomentDecisionCard(
+                    currentMinute = currentMinute,
+                    scheduled = scheduled,
+                    currentMoment = currentMoment,
+                    contextLine = contextLine,
+                    choicePercents = choicePercents,
+                    choiceStats = choiceStats,
+                    lastResult = match.momentRatingDeltas.lastOrNull(),
+                    isBigActive = isBigActive,
+                    timerEnabled = timerEnabled,
+                    secondsLeft = secondsLeft,
+                    isBusy = isBusy,
+                    onChoiceSelected = onChoiceSelected,
+                  )
+                }
+                Text(
+                  text = stringResource(id = R.string.label_match_commentary),
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                  shape = MaterialTheme.shapes.medium,
+                  color = MaterialTheme.colorScheme.surface,
+                  border = BorderStroke(1.dp, NavyOutlineSubtle),
+                  modifier = Modifier.fillMaxWidth().weight(1f).testTag("match_live_feed"),
+                ) {
+                  LazyColumn(
+                    state = liveLogListState,
+                    modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                  ) {
+                    itemsIndexed(match.commentaryLog) { idx, entry ->
+                      if (idx > 0) HorizontalDivider(color = NavyOutlineSubtle)
+                      val isSubOn = entry.text.startsWith("Subbed on", ignoreCase = true)
+                      val isSubOff = entry.text.startsWith("Subbed off", ignoreCase = true)
+                      Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = if (idx > 0) 6.dp else 0.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top,
+                      ) {
+                        Text(
+                          text = stringResource(id = R.string.label_match_minute_format, entry.minute),
+                          style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                          color = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                          if (isSubOn || isSubOff) {
+                            Text(
+                              text = if (isSubOn) "SUB ON" else "SUB OFF",
+                              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                              color = if (isSubOn) DeltaPositive else DeltaNegative,
+                            )
+                          }
+                          Text(
+                            text = entry.text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = logColor(entry.tone),
+                          )
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -483,6 +606,7 @@ private fun PreMatchContent(
             )
           }
         }
+        PreMatchStrengthBars(match = match)
         HorizontalDivider(color = NavyOutlineSubtle)
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -551,6 +675,126 @@ private fun PreMatchContent(
 }
 
 @Composable
+private fun PreMatchStrengthBars(match: ActiveMatchState) {
+  val teamFill =
+    if (match.teamPrimaryColorArgb != 0L) Color(match.teamPrimaryColorArgb.toInt())
+    else MaterialTheme.colorScheme.primary
+  val oppFill =
+    if (match.oppPrimaryColorArgb != 0L) Color(match.oppPrimaryColorArgb.toInt())
+    else MaterialTheme.colorScheme.secondary
+
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("match_strength_bars_section"),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    TeamComparisonBarPair(
+      metricLabel = stringResource(id = R.string.label_match_attack),
+      teamName = match.teamName,
+      oppName = match.opponentName,
+      teamRating = match.teamAttack,
+      oppRating = match.oppAttack,
+      teamColor = teamFill,
+      oppColor = oppFill,
+      teamBarTag = "match_team_attack_bar",
+      oppBarTag = "match_opp_attack_bar",
+    )
+    TeamComparisonBarPair(
+      metricLabel = stringResource(id = R.string.label_match_defence),
+      teamName = match.teamName,
+      oppName = match.opponentName,
+      teamRating = match.teamDefence,
+      oppRating = match.oppDefence,
+      teamColor = teamFill,
+      oppColor = oppFill,
+      teamBarTag = "match_team_defence_bar",
+      oppBarTag = "match_opp_defence_bar",
+    )
+  }
+}
+
+@Composable
+private fun TeamComparisonBarPair(
+  metricLabel: String,
+  teamName: String,
+  oppName: String,
+  teamRating: Double,
+  oppRating: Double,
+  teamColor: Color,
+  oppColor: Color,
+  teamBarTag: String,
+  oppBarTag: String,
+) {
+  val teamFraction = ((teamRating - 1.0) / 19.0).toFloat().coerceIn(0.08f, 1.0f)
+  val oppFraction = ((oppRating - 1.0) / 19.0).toFloat().coerceIn(0.08f, 1.0f)
+  val trackShape = RoundedCornerShape(6.dp)
+
+  Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Text(
+      text = metricLabel,
+      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TeamMetricBarRow(
+      clubName = teamName,
+      fraction = teamFraction,
+      fillColor = teamColor,
+      trackShape = trackShape,
+      barTag = teamBarTag,
+    )
+    TeamMetricBarRow(
+      clubName = oppName,
+      fraction = oppFraction,
+      fillColor = oppColor,
+      trackShape = trackShape,
+      barTag = oppBarTag,
+    )
+  }
+}
+
+@Composable
+private fun TeamMetricBarRow(
+  clubName: String,
+  fraction: Float,
+  fillColor: Color,
+  trackShape: RoundedCornerShape,
+  barTag: String,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = clubName,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurface,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(0.38f),
+    )
+    Box(
+      modifier =
+        Modifier
+          .weight(0.62f)
+          .height(10.dp)
+          .clip(trackShape)
+          .background(NavySurfaceElevated)
+          .border(1.dp, NavyOutlineSubtle, trackShape)
+          .testTag(barTag),
+    ) {
+      Box(
+        modifier =
+          Modifier
+            .fillMaxHeight()
+            .fillMaxWidth(fraction)
+            .clip(trackShape)
+            .background(fillColor),
+      )
+    }
+  }
+}
+
+@Composable
 private fun PreMatchStatColumn(
   label: String,
   value: String,
@@ -579,80 +823,75 @@ private fun ScoreboardHeaderCard(
   showTimerSwitch: Boolean,
   onTimerToggled: (Boolean) -> Unit,
 ) {
-  Surface(
-    shape = MaterialTheme.shapes.large,
-    color = MaterialTheme.colorScheme.surface,
-    border = BorderStroke(1.dp, NavyOutlineSubtle),
-    modifier = Modifier.fillMaxWidth(),
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+      Text(
+        text = match.teamName,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      Text(
+        text = "${match.teamGoals}  –  ${match.oppGoals}",
+        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onBackground,
+        modifier = Modifier.testTag("match_score_text"),
+      )
+      Text(
+        text = match.opponentName,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Text(
+      text = stringResource(id = R.string.label_match_minute_format, displayMinute),
+      style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+      color = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.testTag("match_minute_text"),
+    )
+    val competition = match.competitionName.ifBlank { match.title }
+    Text(
+      text = "$competition · ${stringResource(id = R.string.label_match_rating_format, match.rating)}",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.testTag("match_rating_text"),
+    )
+    if (showTimerSwitch) {
       Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
         Text(
-          text = stringResource(id = R.string.label_match_minute_format, displayMinute),
-          style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-          color = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.testTag("match_minute_text"),
-        )
-        Text(
-          text =
-            stringResource(
-              id = R.string.label_match_score_format,
-              match.teamGoals,
-              match.oppGoals,
-            ),
-          style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-          color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.testTag("match_score_text"),
-        )
-        Text(
-          text = stringResource(id = R.string.label_match_rating_format, match.rating),
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.testTag("match_rating_text"),
-        )
-      }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = stringResource(id = R.string.label_match_vs_format, match.teamName, match.opponentName),
+          text = stringResource(id = R.string.label_match_timer_toggle),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-          modifier = Modifier.weight(1f).padding(end = 8.dp),
         )
-        if (showTimerSwitch) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            Text(
-              text = stringResource(id = R.string.label_match_timer_toggle),
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Switch(
-              checked = timerEnabled,
-              onCheckedChange = onTimerToggled,
-              colors =
-                SwitchDefaults.colors(
-                  checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                  checkedTrackColor = MaterialTheme.colorScheme.primary,
-                ),
-              modifier = Modifier.testTag("match_timer_switch"),
-            )
-          }
-        }
+        Switch(
+          checked = timerEnabled,
+          onCheckedChange = onTimerToggled,
+          colors =
+            SwitchDefaults.colors(
+              checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+              checkedTrackColor = MaterialTheme.colorScheme.primary,
+            ),
+          modifier = Modifier.testTag("match_timer_switch"),
+        )
       }
     }
   }
@@ -753,6 +992,68 @@ private fun HalfTimeOptionButton(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+    }
+  }
+}
+
+@Composable
+private fun StrikerChoiceList(
+  currentMoment: MatchMoment,
+  choicePercents: List<Int>,
+  choiceStats: List<Int>,
+  isBusy: Boolean,
+  onChoiceSelected: (Int) -> Unit,
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    currentMoment.choices.forEachIndexed { idx, choice ->
+      val pct = choicePercents.getOrElse(idx) { 50 }
+      val riskLabel =
+        when (choice.risk) {
+          ChoiceRisk.L -> stringResource(id = R.string.label_risk_low)
+          ChoiceRisk.M -> stringResource(id = R.string.label_risk_med)
+          ChoiceRisk.H -> stringResource(id = R.string.label_risk_high)
+        }
+      val statValue = choiceStats.getOrNull(idx)?.toString() ?: "-"
+      OutlinedButton(
+        onClick = { onChoiceSelected(idx) },
+        enabled = !isBusy,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, NavyOutlineSubtle),
+        colors =
+          ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+          ),
+        modifier =
+          Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .testTag("match_choice_$idx"),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = choice.label,
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = "${com.example.domain.logic.CoreAttribute.of(choice.attribute).displayName} $statValue · $riskLabel",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Text(
+            text = stringResource(id = R.string.label_match_success_pct_format, pct),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary,
+          )
+        }
+      }
     }
   }
 }
@@ -1001,7 +1302,7 @@ private fun FullTimeContent(
 
           Text(
             text =
-              "Shots ${match.shots} · xG ${String.format(java.util.Locale.US, "%.2f", match.expectedGoals)}" +
+              "Shots ${match.shots}" +
                 " · xA ${String.format(java.util.Locale.US, "%.2f", match.expectedAssists)}" +
                 " · Passes ${match.passesCompleted}/${match.passesAttempted}",
             style = MaterialTheme.typography.bodyMedium,

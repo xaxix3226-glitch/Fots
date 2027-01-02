@@ -60,6 +60,7 @@ class PlayerGenerator(
       familyWealth = wealth,
       academyTier = null,
       injuries = emptyList(),
+      heightCm = MatchStrengthEngine.rollHeightCm(position, random),
     )
   }
 
@@ -309,9 +310,9 @@ class PlayerGenerator(
 
     const val WEALTH_STRUGGLING_CHANCE: Double = 0.35
     const val WEALTH_COMFORTABLE_CHANCE: Double = 0.50
-    const val STRUGGLING_MONEY: Long = 50L
-    const val COMFORTABLE_MONEY: Long = 200L
-    const val WEALTHY_MONEY: Long = 600L
+    const val STRUGGLING_MONEY: Long = 3L
+    const val COMFORTABLE_MONEY: Long = 10L
+    const val WEALTHY_MONEY: Long = 30L
 
     const val SKILL_COUNT_ZERO_PERCENT: Int = 40
     const val SKILL_COUNT_ONE_PERCENT: Int = 45

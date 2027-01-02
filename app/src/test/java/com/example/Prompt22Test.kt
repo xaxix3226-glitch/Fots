@@ -220,10 +220,10 @@ class Prompt22Test {
 
   @Test
   fun paidSponsorFormula_roundsToWholeRand_andNegotiateWorks() {
-    assertEquals(2000L, InboxEngine.paidSponsorMonthlyPay(40))
-    assertEquals(2250L, InboxEngine.paidSponsorMonthlyPay(45))
-    assertEquals(2500L, InboxEngine.paidSponsorMonthlyPay(50))
-    assertEquals(2050L, InboxEngine.paidSponsorMonthlyPay(41))
+    assertEquals(100L, InboxEngine.paidSponsorMonthlyPay(40))
+    assertEquals(113L, InboxEngine.paidSponsorMonthlyPay(45))
+    assertEquals(125L, InboxEngine.paidSponsorMonthlyPay(50))
+    assertEquals(103L, InboxEngine.paidSponsorMonthlyPay(41))
 
     val sponsorMsg =
       InboxMessage(
@@ -232,12 +232,12 @@ class Prompt22Test {
         category = InboxCategory.OFFER_SPONSOR,
         sender = "Kit Sponsor",
         title = "Sponsorship offer",
-        body = "Paid deal: R2000/month for 12 months.",
+        body = "Paid deal: €100/month for 12 months.",
         dateIso = "2027-06-01",
         monthLabel = "Jun 2027",
         isOffer = true,
         expiresDateIso = "2027-08-01",
-        sponsorMonthlyPay = 2000L,
+        sponsorMonthlyPay = 100L,
         choices =
           listOf(
             InboxChoice("accept", "Accept", InboxChoiceType.SPONSOR_ACCEPT),
@@ -249,19 +249,19 @@ class Prompt22Test {
 
     // Negotiate +20% (roll < 0.50)
     val negotiated = InboxEngine.applyChoice(save, "sp_1", "negotiate", fixedRandom(0.10))
-    assertEquals(2400L, negotiated.inbox.messages.first().sponsorMonthlyPay)
+    assertEquals(120L, negotiated.inbox.messages.first().sponsorMonthlyPay)
     assertFalse(negotiated.inbox.messages.first().isAnswered)
 
     // Accept revised deal -> 12 months active sponsor
     val accepted = InboxEngine.applyChoice(negotiated, "sp_1", "accept", fixedRandom(0.10))
-    assertEquals(2400L, accepted.inbox.activeSponsor?.monthlyPay)
+    assertEquals(120L, accepted.inbox.activeSponsor?.monthlyPay)
     assertEquals(12, accepted.inbox.activeSponsor?.monthsRemaining)
 
     // Pay monthly sponsor decrements monthsRemaining
     val (paid, earned) = InboxEngine.payMonthlySponsor(accepted)
-    assertEquals(2400L, earned)
+    assertEquals(120L, earned)
     assertEquals(11, paid.inbox.activeSponsor?.monthsRemaining)
-    assertEquals(accepted.player.money + 2400L, paid.player.money)
+    assertEquals(accepted.player.money + 120L, paid.player.money)
 
     // Negotiate withdrawn (roll >= 0.90)
     val withdrawn = InboxEngine.applyChoice(save, "sp_1", "negotiate", fixedRandom(0.95))

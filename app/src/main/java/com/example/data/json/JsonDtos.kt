@@ -1,5 +1,8 @@
 package com.example.data.json
 
+import com.example.domain.logic.FormationStyle
+import com.example.domain.logic.MatchLineupPlayer
+import com.example.domain.logic.MatchStrengthEngine
 import com.example.domain.model.AcademyGameEntry
 import com.example.domain.model.AcademyLeague
 import com.example.domain.model.AttributeBaseline
@@ -20,6 +23,12 @@ import com.example.domain.model.ShopState
 import com.example.domain.model.TournamentHistoryRecord
 import com.example.domain.model.TournamentHistoryTotals
 import com.example.domain.model.AcademyTier
+import com.example.domain.model.ClubCoach
+import com.example.domain.model.ClubPlayer
+import com.example.domain.model.ClubPlayerStats
+import com.example.domain.model.ClubSquadState
+import com.example.domain.model.MarketValueEntry
+import com.example.domain.model.SquadLevel
 import com.example.domain.model.ActiveChallengeState
 import com.example.domain.model.ActiveMatchState
 import com.example.domain.model.ActiveMonthRun
@@ -487,14 +496,16 @@ data class PlayerDto(
   val familyWealth: String,
   val academyTier: String? = null,
   val injuries: List<InjuryDto>,
+  val heightCm: Int = 0,
 ) {
-  fun toDomain(): Player =
-    Player(
+  fun toDomain(): Player {
+    val pos = Position.valueOf(position)
+    return Player(
       firstName = firstName,
       lastName = lastName,
       nationalityId = nationalityId,
       hometown = hometown,
-      position = Position.valueOf(position),
+      position = pos,
       archetypeId = archetypeId,
       specialSkills = specialSkills,
       age = age,
@@ -510,7 +521,9 @@ data class PlayerDto(
       familyWealth = FamilyWealth.valueOf(familyWealth),
       academyTier = academyTier?.let { AcademyTier.valueOf(it) },
       injuries = injuries.map { it.toDomain() },
+      heightCm = heightCm,
     )
+  }
 
   companion object {
     fun fromDomain(domain: Player): PlayerDto =
@@ -535,6 +548,7 @@ data class PlayerDto(
         familyWealth = domain.familyWealth.name,
         academyTier = domain.academyTier?.name,
         injuries = domain.injuries.map { InjuryDto.fromDomain(it) },
+        heightCm = domain.heightCm,
       )
   }
 }
@@ -1381,6 +1395,32 @@ data class ActiveMatchStateDto(
   val lastSubCheckMinute: Int = 0,
   val subEvents: List<SubEvent> = emptyList(),
   val energyRefund: Int = 0,
+  val teamAttack: Double = 0.0,
+  val teamDefence: Double = 0.0,
+  val oppAttack: Double = 0.0,
+  val oppDefence: Double = 0.0,
+  val teamPrimaryColorArgb: Long = 0xFF1D4ED8L,
+  val teamSecondaryColorArgb: Long = 0xFFFFFFFFL,
+  val oppPrimaryColorArgb: Long = 0xFFB91C1CL,
+  val oppSecondaryColorArgb: Long = 0xFFFFFFFFL,
+  val isHomeMatch: Boolean? = null,
+  val teamFormationId: String = FormationStyle.F_433.id,
+  val oppFormationId: String = FormationStyle.F_433.id,
+  val teamFormMod: Double = 0.0,
+  val oppFormMod: Double = 0.0,
+  val teamTired: Boolean = false,
+  val oppTired: Boolean = false,
+  val oppDefQuality: Double = 12.0,
+  val oppGkQuality: Double = 12.0,
+  val teamDefQuality: Double = 12.0,
+  val teamGkQuality: Double = 12.0,
+  val keeperBaseline: Double = 12.0,
+  val teamLineup: List<MatchLineupPlayer> = emptyList(),
+  val oppLineup: List<MatchLineupPlayer> = emptyList(),
+  val oppSubsUsed: Int = 0,
+  val useLiveStrengthSimulation: Boolean = false,
+  val teamXgCarry: Double = 0.0,
+  val oppXgCarry: Double = 0.0,
 ) {
   fun toDomain(): ActiveMatchState =
     ActiveMatchState(
@@ -1456,6 +1496,32 @@ data class ActiveMatchStateDto(
       lastSubCheckMinute = lastSubCheckMinute,
       subEvents = subEvents,
       energyRefund = energyRefund,
+      teamAttack = teamAttack,
+      teamDefence = teamDefence,
+      oppAttack = oppAttack,
+      oppDefence = oppDefence,
+      teamPrimaryColorArgb = teamPrimaryColorArgb,
+      teamSecondaryColorArgb = teamSecondaryColorArgb,
+      oppPrimaryColorArgb = oppPrimaryColorArgb,
+      oppSecondaryColorArgb = oppSecondaryColorArgb,
+      isHomeMatch = isHomeMatch,
+      teamFormationId = teamFormationId,
+      oppFormationId = oppFormationId,
+      teamFormMod = teamFormMod,
+      oppFormMod = oppFormMod,
+      teamTired = teamTired,
+      oppTired = oppTired,
+      oppDefQuality = oppDefQuality,
+      oppGkQuality = oppGkQuality,
+      teamDefQuality = teamDefQuality,
+      teamGkQuality = teamGkQuality,
+      keeperBaseline = keeperBaseline,
+      teamLineup = teamLineup,
+      oppLineup = oppLineup,
+      oppSubsUsed = oppSubsUsed,
+      useLiveStrengthSimulation = useLiveStrengthSimulation,
+      teamXgCarry = teamXgCarry,
+      oppXgCarry = oppXgCarry,
     )
 
   companion object {
@@ -1533,6 +1599,32 @@ data class ActiveMatchStateDto(
         lastSubCheckMinute = domain.lastSubCheckMinute,
         subEvents = domain.subEvents,
         energyRefund = domain.energyRefund,
+        teamAttack = domain.teamAttack,
+        teamDefence = domain.teamDefence,
+        oppAttack = domain.oppAttack,
+        oppDefence = domain.oppDefence,
+        teamPrimaryColorArgb = domain.teamPrimaryColorArgb,
+        teamSecondaryColorArgb = domain.teamSecondaryColorArgb,
+        oppPrimaryColorArgb = domain.oppPrimaryColorArgb,
+        oppSecondaryColorArgb = domain.oppSecondaryColorArgb,
+        isHomeMatch = domain.isHomeMatch,
+        teamFormationId = domain.teamFormationId,
+        oppFormationId = domain.oppFormationId,
+        teamFormMod = domain.teamFormMod,
+        oppFormMod = domain.oppFormMod,
+        teamTired = domain.teamTired,
+        oppTired = domain.oppTired,
+        oppDefQuality = domain.oppDefQuality,
+        oppGkQuality = domain.oppGkQuality,
+        teamDefQuality = domain.teamDefQuality,
+        teamGkQuality = domain.teamGkQuality,
+        keeperBaseline = domain.keeperBaseline,
+        teamLineup = domain.teamLineup,
+        oppLineup = domain.oppLineup,
+        oppSubsUsed = domain.oppSubsUsed,
+        useLiveStrengthSimulation = domain.useLiveStrengthSimulation,
+        teamXgCarry = domain.teamXgCarry,
+        oppXgCarry = domain.oppXgCarry,
       )
   }
 }
@@ -2525,6 +2617,13 @@ data class SaveGameDto(
   val promotionInviteGroup: String? = null,
   val promotionQualifyingMonths: Int = 0,
   val drillProgress: DrillProgressStateDto = DrillProgressStateDto(),
+  val clubSquad: ClubSquadStateDto? = null,
+  val marketValue: Long = 0L,
+  val marketValueHistory: List<MarketValueEntry> = emptyList(),
+  val lastMarketValuePeriod: String = "",
+  val worldSeeded: Boolean = false,
+  val lastOffSeasonBatchKey: String = "",
+  val leagueSeasons: Map<String, LeagueSeasonRecord> = emptyMap(),
 ) {
   fun toDomain(): SaveGame =
     SaveGame(
@@ -2604,6 +2703,13 @@ data class SaveGameDto(
       promotionInviteGroup = promotionInviteGroup?.let { runCatching { AgeGroup.valueOf(it) }.getOrNull() },
       promotionQualifyingMonths = promotionQualifyingMonths,
       drillProgress = drillProgress.toDomain(),
+      clubSquad = clubSquad?.toDomain(),
+      marketValue = marketValue,
+      marketValueHistory = marketValueHistory,
+      lastMarketValuePeriod = lastMarketValuePeriod,
+      worldSeeded = worldSeeded,
+      lastOffSeasonBatchKey = lastOffSeasonBatchKey,
+      leagueSeasons = leagueSeasons,
     )
 
   companion object {
@@ -2685,6 +2791,106 @@ data class SaveGameDto(
         promotionInviteGroup = domain.promotionInviteGroup?.name,
         promotionQualifyingMonths = domain.promotionQualifyingMonths,
         drillProgress = DrillProgressStateDto.fromDomain(domain.drillProgress),
+        clubSquad = domain.clubSquad?.let { ClubSquadStateDto.fromDomain(it) },
+        marketValue = domain.marketValue,
+        marketValueHistory = domain.marketValueHistory,
+        lastMarketValuePeriod = domain.lastMarketValuePeriod,
+        worldSeeded = domain.worldSeeded,
+        lastOffSeasonBatchKey = domain.lastOffSeasonBatchKey,
+        leagueSeasons = domain.leagueSeasons,
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class ClubPlayerDto(
+  val id: String,
+  val firstName: String,
+  val lastName: String,
+  val nationalityId: String,
+  val position: String,
+  val age: Int,
+  val level: String,
+  val archetypeId: String = "",
+  val shirtNumber: Int = 0,
+  val attributes: PlayerAttributesDto,
+  val seasonBaseline: Map<String, Double> = emptyMap(),
+  val seasonStats: ClubPlayerStats = ClubPlayerStats(),
+  val marketValue: Long = 0L,
+  val marketValueHistory: List<MarketValueEntry> = emptyList(),
+  val potential: Int = 0,
+  val isWonderkid: Boolean = false,
+  val heightCm: Int = 0,
+) {
+  fun toDomain(): ClubPlayer {
+    val pos = Position.valueOf(position)
+    return ClubPlayer(
+      id = id,
+      firstName = firstName,
+      lastName = lastName,
+      nationalityId = nationalityId,
+      position = pos,
+      age = age,
+      level = SquadLevel.valueOf(level),
+      archetypeId = archetypeId,
+      shirtNumber = shirtNumber,
+      attributes = attributes.toDomain(),
+      seasonBaseline = seasonBaseline,
+      seasonStats = seasonStats,
+      marketValue = marketValue,
+      marketValueHistory = marketValueHistory,
+      potential = potential,
+      isWonderkid = isWonderkid,
+      heightCm = heightCm,
+    )
+  }
+
+  companion object {
+    fun fromDomain(domain: ClubPlayer): ClubPlayerDto =
+      ClubPlayerDto(
+        id = domain.id,
+        firstName = domain.firstName,
+        lastName = domain.lastName,
+        nationalityId = domain.nationalityId,
+        position = domain.position.name,
+        age = domain.age,
+        level = domain.level.name,
+        archetypeId = domain.archetypeId,
+        shirtNumber = domain.shirtNumber,
+        attributes = PlayerAttributesDto.fromDomain(domain.attributes),
+        seasonBaseline = domain.seasonBaseline,
+        seasonStats = domain.seasonStats,
+        marketValue = domain.marketValue,
+        marketValueHistory = domain.marketValueHistory,
+        potential = domain.potential,
+        isWonderkid = domain.isWonderkid,
+        heightCm = domain.heightCm,
+      )
+  }
+}
+
+@JsonClass(generateAdapter = true)
+data class ClubSquadStateDto(
+  val clubId: String,
+  val lastValuedPeriod: String = "",
+  val coaches: List<ClubCoach> = emptyList(),
+  val players: List<ClubPlayerDto> = emptyList(),
+) {
+  fun toDomain(): ClubSquadState =
+    ClubSquadState(
+      clubId = clubId,
+      lastValuedPeriod = lastValuedPeriod,
+      coaches = coaches,
+      players = players.map { it.toDomain() },
+    )
+
+  companion object {
+    fun fromDomain(domain: ClubSquadState): ClubSquadStateDto =
+      ClubSquadStateDto(
+        clubId = domain.clubId,
+        lastValuedPeriod = domain.lastValuedPeriod,
+        coaches = domain.coaches,
+        players = domain.players.map { ClubPlayerDto.fromDomain(it) },
       )
   }
 }

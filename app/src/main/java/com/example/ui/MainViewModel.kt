@@ -6,6 +6,11 @@ import com.example.domain.logic.Squad
 import com.example.domain.logic.CoreAttribute
 import com.example.domain.logic.withSeasonBaseline
 import com.example.domain.logic.SquadBuilder
+import com.example.ui.screens.UnplayedDrillPrompt
+import com.example.ui.screens.WorldGenProgressState
+import com.example.ui.screens.firstUnplayedStrikerDrill
+import com.example.data.db.WorldPlayerRepository
+import com.example.domain.logic.WorldPlayerGenerator
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -13,16 +18,24 @@ import com.example.domain.model.valueOf
 import com.example.domain.logic.AcademyWeeklyEngine
 import com.example.domain.logic.ClubWheel
 import com.example.domain.logic.EffortPlannerEngine
+import com.example.domain.logic.InboxEngine
 import com.example.domain.logic.MatchEngine
 import com.example.domain.logic.MonthSimulator
 import com.example.domain.logic.PlayerGenerator
 import com.example.domain.logic.ProCareerEngine
+import com.example.domain.logic.ShopEngine
+import com.example.domain.logic.ShopItemStatus
 import com.example.domain.logic.Stage6MonthCoordinator
 import com.example.domain.logic.Stage7Engine
+import com.example.domain.logic.LeagueAndRivalsEngine
 import com.example.domain.logic.Stage8Engine
 import com.example.domain.logic.StartingWheel
 import com.example.domain.logic.StrikerDrillEngine
+import com.example.domain.model.LeagueSeasonRecord
 import com.example.domain.model.AcademyTier
+import com.example.domain.model.InboxMessage
+import com.example.domain.model.InboxTab
+import com.example.domain.model.ShopItemId
 import com.example.domain.model.StrikerDrillType
 import com.example.domain.model.ActiveMatchState
 import com.example.domain.model.AgeGroup
@@ -95,10 +108,14 @@ enum class AppRoute {
   OPPORTUNITIES,
   CONTRACT_SUMMARY,
   SCENARIO,
-  MESSAGES,
+  INBOX,
+  SHOP,
+  TOURNAMENT_HISTORY,
   TROPHIES,
   LEAGUE_TABLE,
   RELATIONSHIPS,
+  PLAYERS,
+  PLAYER_PROFILE,
   FINISHING_DRILL,
   STRIKER_DRILL,
 }
@@ -177,9 +194,19 @@ data class MainUiState(
   val tournamentError: String? = null,
   val opportunitiesMessage: String? = null,
   val messagesFeedback: String? = null,
+  val shopFeedback: String? = null,
+  val isBuyingShopItem: Boolean = false,
+  val isProcessingInboxAction: Boolean = false,
   val activeDrillSlotIndex: Int = 0,
   val activeDrillType: StrikerDrillType = StrikerDrillType.FINISHING,
   val activeDrillLevel: Int = 1,
+  val selectedClubPlayerId: String? = null,
+  val openedProfileFromPlayers: Boolean = false,
+  val profileInitialTab: Int = 0,
+  val unplayedDrillPrompt: UnplayedDrillPrompt? = null,
+  val drillPromptDismissedMonthKey: String? = null,
+  val worldGenState: WorldGenProgressState = WorldGenProgressState(),
+  val selectedLeagueTeamKey: String = "U15",
 )
 
 class MainViewModel(
@@ -194,6 +221,7 @@ class MainViewModel(
   private val tournamentCatalogRepository: TournamentCatalogRepository,
   private val clubRepository: ClubRepository,
   private val scenarioRepository: ScenarioRepository,
+  private val worldPlayerRepository: WorldPlayerRepository? = null,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(MainUiState())
@@ -306,13 +334,14 @@ class MainViewModel(
         val s7 = stage7Engine
         val backfilled =
           if (s7 != null) s7.backfillClubIfNeeded(loaded, currentUtcIsoTimestamp()) else loaded
-        if (backfilled !== loaded) {
-          saveRepository.writeSave(backfilled)
+        val migrated = migrateOrSeedWorldForSave(backfilled, preserveExistingClub = true)
+        if (migrated !== loaded) {
+          saveRepository.writeSave(migrated)
         }
         _uiState.update {
           it.copy(
             saveStatus = SaveUiStatus.Available,
-            activeSave = backfilled,
+            activeSave = migrated,
           )
         }
       }
@@ -390,13 +419,156 @@ class MainViewModel(
     }
   }
 
+  private fun syncClubSquad(save: SaveGame): SaveGame {
+    val club = stage7Engine?.getClub(save)
+    val withSquad = com.example.domain.logic.ClubSquadEngine.ensureClubSquad(save, club, _uiState.value.archetypes)
+    val updated = com.example.domain.logic.ClubSquadEngine.updateMarketValuesIfDue(withSquad, club)
+    val squad = updated.clubSquad
+    val repo = worldPlayerRepository
+    if (repo != null && squad != null && updated !== save) {
+      val seasonYear = updated.player.gameDate.take(4).toIntOrNull() ?: 2027
+      viewModelScope.launch { repo.syncClubSquad(squad, seasonYear) }
+    }
+    return updated
+  }
+
+  fun onDismissWorldGenReport() {
+    _uiState.update { it.copy(worldGenState = it.worldGenState.copy(reportMessage = null)) }
+  }
+
+  private suspend fun migrateOrSeedWorldForSave(
+    save: SaveGame,
+    preserveExistingClub: Boolean,
+  ): SaveGame {
+    val repo = worldPlayerRepository ?: return save
+    if (!save.clubWheelCompleted && !save.wheelAccepted) return save
+    val seeded = repo.isWorldSeeded()
+    val userClub = stage7Engine?.getClub(save)
+    if (!seeded || !save.worldSeeded) {
+      val allClubs = _uiState.value.allClubs
+      val archetypes = _uiState.value.archetypes
+      _uiState.update {
+        it.copy(worldGenState = WorldGenProgressState(isRunning = true, progress = 0f, stageLabel = "Starting…"))
+      }
+      val result =
+        repo.generateAndSeedWorld(
+          save = save,
+          allClubs = allClubs,
+          userClub = userClub,
+          archetypes = archetypes,
+          preserveExistingUserClubSquad = preserveExistingClub,
+          onProgress = { progress, label ->
+            _uiState.update {
+              it.copy(worldGenState = WorldGenProgressState(isRunning = true, progress = progress, stageLabel = label))
+            }
+          },
+        )
+      val loadedSquad =
+        if (userClub != null) {
+          repo.loadClubSquadState(userClub.id, save.clubSquad?.lastValuedPeriod.orEmpty())
+        } else {
+          null
+        }
+      val formattedSeconds = String.format(Locale.US, "%.2f", result.elapsedMs / 1000.0)
+      val note =
+        if (result.migratedExistingClub) {
+          "Migrated your club and saved ${result.playerCount} world players (${result.freeAgentCount} free agents) in ${formattedSeconds}s."
+        } else {
+          "Saved ${result.playerCount} world players (${result.freeAgentCount} free agents) in ${formattedSeconds}s."
+        }
+      _uiState.update {
+        it.copy(
+          worldGenState = WorldGenProgressState(isRunning = false, progress = 1f, stageLabel = "", reportMessage = note),
+        )
+      }
+      val merged =
+        save.copy(
+          schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+          clubSquad = loadedSquad ?: save.clubSquad,
+          worldSeeded = true,
+          lastOffSeasonBatchKey = repo.getLastOffSeasonBatchKey(),
+        )
+      return com.example.domain.logic.ClubSquadEngine.updateMarketValuesIfDue(merged, userClub)
+    }
+
+    // Already seeded: make sure user's clubSquad is synced from Room if missing.
+    if (userClub != null && (save.clubSquad == null || save.clubSquad.clubId != userClub.id)) {
+      val fromDb = repo.loadClubSquadState(userClub.id, save.lastMarketValuePeriod)
+      if (fromDb != null) {
+        return save.copy(clubSquad = fromDb, worldSeeded = true)
+      }
+    }
+    return if (!save.worldSeeded) save.copy(worldSeeded = true) else save
+  }
+
+  private suspend fun runDueOffSeasonBatches(previousSave: SaveGame?, nextSave: SaveGame): SaveGame {
+    val repo = worldPlayerRepository ?: return nextSave
+    if (!repo.isWorldSeeded()) return nextSave
+    val prevMonth = previousSave?.player?.gameDate?.substring(5, 7)?.toIntOrNull()
+    val month = nextSave.player.gameDate.substring(5, 7).toIntOrNull() ?: return nextSave
+    val year = nextSave.player.gameDate.take(4).toIntOrNull() ?: return nextSave
+    val week =
+      nextSave.proCareer?.currentWeek
+        ?: nextSave.academyWeeklyState.currentWeek.coerceIn(1, 4)
+
+    // Keep Room ages in sync when rolling into January.
+    if (prevMonth != null && prevMonth != 1 && month == 1) {
+      repo.incrementAllAges()
+    }
+
+    val targetBatch: Int? =
+      when {
+        month == 6 || month == 7 -> {
+          if (nextSave.proCareer != null || nextSave.clubId == null) {
+            // Pro off-season & clubless monthly loop step a month at a time: finish June batches (1..4) in June, July batches (5..8) in July.
+            if (month == 6) 4 else WorldPlayerGenerator.OFF_SEASON_TOTAL_BATCHES
+          } else {
+            WorldPlayerGenerator.offSeasonBatchIndex(month, week)
+          }
+        }
+        prevMonth == 7 && month == 8 -> WorldPlayerGenerator.OFF_SEASON_TOTAL_BATCHES
+        else -> null
+      }
+
+    var updated = nextSave
+    val userClub = stage7Engine?.getClub(updated)
+    if (targetBatch != null) {
+      val allClubsById = _uiState.value.allClubs.associateBy { it.id }
+      val result =
+        repo.runOffSeasonBatches(
+          year = year,
+          upToBatchInclusive = targetBatch,
+          gameDate = updated.player.gameDate,
+          allClubsById = allClubsById,
+          archetypes = _uiState.value.archetypes,
+        )
+      if (result.batchesExecuted > 0) {
+        val refreshedSquad =
+          if (userClub != null) {
+            repo.loadClubSquadState(userClub.id, updated.clubSquad?.lastValuedPeriod.orEmpty())
+          } else {
+            null
+          }
+        updated =
+          updated.copy(
+            clubSquad = refreshedSquad ?: updated.clubSquad,
+            lastOffSeasonBatchKey = result.lastBatchKey,
+          )
+      }
+    } else if (updated.clubSquad != null && updated.clubSquad != previousSave?.clubSquad) {
+      repo.syncClubSquad(updated.clubSquad!!, year)
+    }
+    return updated
+  }
+
   private fun openCareerEnsuringOffers(save: SaveGame) {
-    val prepared =
+    val base =
       if (save.proCareer != null) {
         proCareerEngine?.ensureProOffers(save, currentUtcIsoTimestamp()) ?: save
       } else {
         stage6Coordinator?.ensureMonthlyOffers(save, currentUtcIsoTimestamp()) ?: save
       }
+    val prepared = syncClubSquad(base)
     if (prepared !== save) {
       _uiState.update {
         it.copy(
@@ -851,11 +1023,12 @@ class MainViewModel(
       val prepared = stage6Coordinator?.ensureMonthlyOffers(noClubSave, timestamp) ?: noClubSave
       viewModelScope.launch {
         _uiState.update { it.copy(wheelState = it.wheelState.copy(isSaving = true, error = null)) }
-        when (val result = saveRepository.writeSave(prepared)) {
+        val seeded = migrateOrSeedWorldForSave(prepared, preserveExistingClub = false)
+        when (val result = saveRepository.writeSave(seeded)) {
           is SaveWriteResult.Success ->
             _uiState.update {
               it.copy(
-                activeSave = prepared,
+                activeSave = seeded,
                 saveStatus = SaveUiStatus.Available,
                 currentRoute = AppRoute.CONTINUE,
                 wheelState = WheelUiState(),
@@ -1105,11 +1278,12 @@ class MainViewModel(
     val prepared = stage6Coordinator?.ensureMonthlyOffers(completed, timestamp) ?: completed
     viewModelScope.launch {
       _uiState.update { it.copy(clubWheelState = it.clubWheelState.copy(isSaving = true, error = null)) }
-      when (val result = saveRepository.writeSave(prepared)) {
+      val seeded = migrateOrSeedWorldForSave(prepared, preserveExistingClub = false)
+      when (val result = saveRepository.writeSave(seeded)) {
         is SaveWriteResult.Success ->
           _uiState.update {
             it.copy(
-              activeSave = prepared,
+              activeSave = seeded,
               saveStatus = SaveUiStatus.Available,
               currentRoute = AppRoute.CONTINUE,
               clubWheelState = ClubWheelUiState(),
@@ -1132,11 +1306,80 @@ class MainViewModel(
     _uiState.update { it.copy(currentRoute = AppRoute.PLANNER, careerError = null) }
   }
 
-  fun onOpenAttributes() {
+  fun onOpenAttributes(initialTab: Int = 0) {
     val save = _uiState.value.activeSave ?: return
-    val prepared = save.withSeasonBaseline()
-    _uiState.update { it.copy(activeSave = prepared, currentRoute = AppRoute.ATTRIBUTES, careerError = null) }
+    val prepared = syncClubSquad(save.withSeasonBaseline())
+    _uiState.update {
+      it.copy(
+        activeSave = prepared,
+        currentRoute = AppRoute.ATTRIBUTES,
+        selectedClubPlayerId = null,
+        openedProfileFromPlayers = false,
+        profileInitialTab = initialTab,
+        careerError = null,
+      )
+    }
     if (prepared !== save) viewModelScope.launch { saveRepository.writeSave(prepared) }
+  }
+
+  fun onOpenPlayers() {
+    val save = _uiState.value.activeSave ?: return
+    val club = stage7Engine?.getClub(save) ?: return
+    val prepared = syncClubSquad(save)
+    if (prepared.clubSquad?.clubId != club.id) return
+    _uiState.update {
+      it.copy(
+        activeSave = prepared,
+        currentRoute = AppRoute.PLAYERS,
+        selectedClubPlayerId = null,
+        openedProfileFromPlayers = false,
+        careerError = null,
+      )
+    }
+    if (prepared !== save) viewModelScope.launch { saveRepository.writeSave(prepared) }
+  }
+
+  fun onOpenClubPlayerProfile(playerId: String?) {
+    val save = _uiState.value.activeSave ?: return
+    if (playerId == null) {
+      val prepared = syncClubSquad(save.withSeasonBaseline())
+      _uiState.update {
+        it.copy(
+          activeSave = prepared,
+          currentRoute = AppRoute.ATTRIBUTES,
+          selectedClubPlayerId = null,
+          openedProfileFromPlayers = true,
+          careerError = null,
+        )
+      }
+      if (prepared !== save) viewModelScope.launch { saveRepository.writeSave(prepared) }
+    } else {
+      val exists = save.clubSquad?.players?.any { it.id == playerId } == true
+      if (!exists) return
+      _uiState.update {
+        it.copy(
+          currentRoute = AppRoute.PLAYER_PROFILE,
+          selectedClubPlayerId = playerId,
+          openedProfileFromPlayers = true,
+          careerError = null,
+        )
+      }
+    }
+  }
+
+  fun onReturnFromPlayerProfile() {
+    val fromPlayers = _uiState.value.openedProfileFromPlayers
+    if (fromPlayers && _uiState.value.activeSave?.clubSquad != null) {
+      _uiState.update {
+        it.copy(
+          currentRoute = AppRoute.PLAYERS,
+          selectedClubPlayerId = null,
+          openedProfileFromPlayers = false,
+        )
+      }
+    } else {
+      onReturnToCareer()
+    }
   }
 
   fun onOpenTournaments() {
@@ -1197,9 +1440,46 @@ class MainViewModel(
     _uiState.update { it.copy(currentRoute = AppRoute.TROPHIES, careerError = null) }
   }
 
+  fun onSelectLeagueTeam(teamKey: String) {
+    _uiState.update { it.copy(selectedLeagueTeamKey = teamKey) }
+  }
+
+  fun leagueSeasonForTeam(save: SaveGame, teamKey: String): LeagueSeasonRecord? {
+    val existing = save.leagueSeasonFor(teamKey)
+    if (existing != null) return existing
+    val engine = stage7Engine ?: return null
+    val club = engine.getClub(save) ?: return null
+    val startYear = AcademyLeagueTable.seasonOf(save.player.gameDate)
+    val isSenior = teamKey == "SENIOR"
+    val ageGroup = when (teamKey) {
+      "U13" -> AgeGroup.U13
+      "U15" -> AgeGroup.U15
+      "U16" -> AgeGroup.U16
+      "U19" -> AgeGroup.U19
+      "U21" -> AgeGroup.U21
+      else -> save.effectivePlayingAgeGroup
+    }
+    val newSeason = LeagueAndRivalsEngine.createLeagueSeason(
+      save = save,
+      allClubs = engine.getActiveClubs(),
+      playerClub = club,
+      startYear = startYear,
+      isMidSeasonJanJoin = false,
+      seed = save.player.name.hashCode().toLong() xor teamKey.hashCode().toLong(),
+      ageGroup = if (isSenior) null else ageGroup,
+      isSenior = isSenior,
+      useAgeGroupLeagueSize = true,
+    )
+    val updatedSave = save.setLeagueSeasonFor(teamKey, newSeason)
+    _uiState.update { it.copy(activeSave = updatedSave) }
+    viewModelScope.launch { saveRepository.writeSave(updatedSave) }
+    return newSeason
+  }
+
   fun onOpenLeagueTable() {
-    if (_uiState.value.activeSave == null) return
-    _uiState.update { it.copy(currentRoute = AppRoute.LEAGUE_TABLE, careerError = null) }
+    val save = _uiState.value.activeSave ?: return
+    val defaultKey = if (save.proCareer != null || save.signedProContract != null) "SENIOR" else save.effectivePlayingAgeGroup.name
+    _uiState.update { it.copy(currentRoute = AppRoute.LEAGUE_TABLE, selectedLeagueTeamKey = defaultKey, careerError = null) }
   }
 
   /** The academy table for the current season, on zero points before the first match. */
@@ -1248,13 +1528,12 @@ class MainViewModel(
     openCareerEnsuringOffers(updated)
   }
 
-  fun onOpenMessages() {
+  fun onOpenInbox() {
     val save = _uiState.value.activeSave ?: return
     val engine = proCareerEngine
     val prepared =
       if (engine != null && save.proCareer != null) {
-        val withOffers = engine.ensureProOffers(save, currentUtcIsoTimestamp())
-        engine.markInfoMessagesRead(withOffers, currentUtcIsoTimestamp())
+        engine.ensureProOffers(save, currentUtcIsoTimestamp())
       } else {
         save
       }
@@ -1262,7 +1541,7 @@ class MainViewModel(
       _uiState.update {
         it.copy(
           activeSave = prepared,
-          currentRoute = AppRoute.MESSAGES,
+          currentRoute = AppRoute.INBOX,
           careerError = null,
           messagesFeedback = null,
         )
@@ -1271,7 +1550,7 @@ class MainViewModel(
     } else {
       _uiState.update {
         it.copy(
-          currentRoute = AppRoute.MESSAGES,
+          currentRoute = AppRoute.INBOX,
           careerError = null,
           messagesFeedback = null,
         )
@@ -1279,49 +1558,207 @@ class MainViewModel(
     }
   }
 
-  fun onRequestLoan() {
+  fun onInboxTabOpened(tab: InboxTab) {
     val save = _uiState.value.activeSave ?: return
+    val afterInbox = InboxEngine.markAllNonOffersRead(save, tab)
+    val prepared =
+      if (tab == InboxTab.PROFESSIONAL && afterInbox.proCareer != null && proCareerEngine != null) {
+        proCareerEngine!!.markInfoMessagesRead(afterInbox, currentUtcIsoTimestamp())
+      } else {
+        afterInbox
+      }
+    if (prepared !== save) {
+      _uiState.update { it.copy(activeSave = prepared) }
+      viewModelScope.launch { saveRepository.writeSave(prepared) }
+    }
+  }
+
+  fun onInboxChoiceSelected(messageId: String, choiceId: String) {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction) return
+    val updated = InboxEngine.applyChoice(save, messageId, choiceId)
+    if (updated === save) return
+    val saved = updated.copy(schemaVersion = CURRENT_SAVE_SCHEMA_VERSION, savedAtIso = currentUtcIsoTimestamp())
+    val feedback = saved.inbox.messages.firstOrNull { it.id == messageId }?.replyOutcomeText
+    _uiState.update { it.copy(activeSave = saved, isProcessingInboxAction = true, messagesFeedback = feedback) }
+    viewModelScope.launch {
+      saveRepository.writeSave(saved)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
+  }
+
+  fun onDismissAgent() {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction || save.relationships.agent == null) return
+    val dismissed = InboxEngine.dismissAgent(save)
+      .copy(schemaVersion = CURRENT_SAVE_SCHEMA_VERSION, savedAtIso = currentUtcIsoTimestamp())
+    _uiState.update { it.copy(activeSave = dismissed, isProcessingInboxAction = true, messagesFeedback = "Agent dismissed.") }
+    viewModelScope.launch {
+      saveRepository.writeSave(dismissed)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
+  }
+
+  fun expiringOfferFor(save: SaveGame): InboxMessage? = InboxEngine.nextExpiringOfferPopup(save)
+
+  fun onExpiringOfferAccept(offer: InboxMessage) {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
+    if (state.isProcessingInboxAction) return
+    val acceptChoice = offer.choices.firstOrNull { it.id == "accept" } ?: return
+    val applied = InboxEngine.applyChoice(save, offer.id, acceptChoice.id)
+    val marked = InboxEngine.markExpiringPopupShown(applied, offer.id)
+      .copy(schemaVersion = CURRENT_SAVE_SCHEMA_VERSION, savedAtIso = currentUtcIsoTimestamp())
+    _uiState.update { it.copy(activeSave = marked, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(marked)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
+  }
+
+  fun onExpiringOfferDecline(offer: InboxMessage) {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
+    if (state.isProcessingInboxAction) return
+    val declineChoice = offer.choices.firstOrNull { it.id == "decline" } ?: return
+    val applied = InboxEngine.applyChoice(save, offer.id, declineChoice.id)
+    val marked = InboxEngine.markExpiringPopupShown(applied, offer.id)
+      .copy(schemaVersion = CURRENT_SAVE_SCHEMA_VERSION, savedAtIso = currentUtcIsoTimestamp())
+    _uiState.update { it.copy(activeSave = marked, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(marked)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
+  }
+
+  fun onExpiringOfferLater(offer: InboxMessage) {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
+    if (state.isProcessingInboxAction) return
+    val marked = InboxEngine.markExpiringPopupShown(save, offer.id)
+      .copy(schemaVersion = CURRENT_SAVE_SCHEMA_VERSION, savedAtIso = currentUtcIsoTimestamp())
+    _uiState.update { it.copy(activeSave = marked, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(marked)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
+  }
+
+  fun onOpenShop() {
+    if (_uiState.value.activeSave == null) return
+    _uiState.update {
+      it.copy(
+        currentRoute = AppRoute.SHOP,
+        careerError = null,
+        shopFeedback = null,
+      )
+    }
+  }
+
+  fun shopItemStatus(save: SaveGame, item: ShopItemId): ShopItemStatus =
+    ShopEngine.itemStatus(save, item, stage7Engine)
+
+  fun onBuyShopItem(item: ShopItemId) {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
+    if (state.isSimulatingMonth || state.isBuyingShopItem) return
+    val timestamp = currentUtcIsoTimestamp()
+    val purchaseResult = ShopEngine.purchase(save, item, stage7Engine, timestamp)
+    purchaseResult.fold(
+      onSuccess = { (updatedSave, feedback) ->
+        _uiState.update {
+          it.copy(
+            activeSave = updatedSave,
+            shopFeedback = feedback,
+            isBuyingShopItem = true,
+          )
+        }
+        viewModelScope.launch {
+          saveRepository.writeSave(updatedSave)
+          _uiState.update { it.copy(isBuyingShopItem = false) }
+        }
+      },
+      onFailure = { err ->
+        _uiState.update { it.copy(shopFeedback = err.message ?: "Cannot buy ${item.displayName}.") }
+      },
+    )
+  }
+
+  fun onOpenTournamentHistory() {
+    if (_uiState.value.activeSave == null) return
+    _uiState.update { it.copy(currentRoute = AppRoute.TOURNAMENT_HISTORY, tournamentError = null) }
+  }
+
+  fun onReturnToTournaments() {
+    if (_uiState.value.activeSave == null) return
+    _uiState.update { it.copy(currentRoute = AppRoute.TOURNAMENTS, tournamentError = null) }
+  }
+
+  fun onRequestLoan() {
+    val state = _uiState.value
+    val save = state.activeSave ?: return
     val engine = proCareerEngine ?: return
-    if (_uiState.value.isSimulatingMonth) return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction) return
     val result = engine.requestLoan(save, currentUtcIsoTimestamp())
-    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback) }
-    viewModelScope.launch { saveRepository.writeSave(result.updatedSave) }
+    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(result.updatedSave)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
   }
 
   fun onRequestTransfer() {
-    val save = _uiState.value.activeSave ?: return
+    val state = _uiState.value
+    val save = state.activeSave ?: return
     val engine = proCareerEngine ?: return
-    if (_uiState.value.isSimulatingMonth) return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction) return
     val result = engine.requestTransfer(save, currentUtcIsoTimestamp())
-    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback) }
-    viewModelScope.launch { saveRepository.writeSave(result.updatedSave) }
+    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(result.updatedSave)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
   }
 
   fun onRefuseToPlay() {
-    val save = _uiState.value.activeSave ?: return
+    val state = _uiState.value
+    val save = state.activeSave ?: return
     val engine = proCareerEngine ?: return
-    if (_uiState.value.isSimulatingMonth) return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction) return
     val result = engine.refuseToPlay(save, currentUtcIsoTimestamp())
-    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback) }
-    viewModelScope.launch { saveRepository.writeSave(result.updatedSave) }
+    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(result.updatedSave)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
   }
 
   fun onAcceptProOffer(messageId: String) {
-    val save = _uiState.value.activeSave ?: return
+    val state = _uiState.value
+    val save = state.activeSave ?: return
     val engine = proCareerEngine ?: return
-    if (_uiState.value.isSimulatingMonth) return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction) return
     val result = engine.acceptOfferMessage(save, messageId, currentUtcIsoTimestamp())
-    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback) }
-    viewModelScope.launch { saveRepository.writeSave(result.updatedSave) }
+    _uiState.update { it.copy(activeSave = result.updatedSave, messagesFeedback = result.feedback, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(result.updatedSave)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
   }
 
   fun onDeclineProOffer(messageId: String) {
-    val save = _uiState.value.activeSave ?: return
+    val state = _uiState.value
+    val save = state.activeSave ?: return
     val engine = proCareerEngine ?: return
-    if (_uiState.value.isSimulatingMonth) return
+    if (state.isSimulatingMonth || state.isProcessingInboxAction) return
     val updated = engine.declineOfferMessage(save, messageId, currentUtcIsoTimestamp())
-    _uiState.update { it.copy(activeSave = updated, messagesFeedback = null) }
-    viewModelScope.launch { saveRepository.writeSave(updated) }
+    _uiState.update { it.copy(activeSave = updated, messagesFeedback = null, isProcessingInboxAction = true) }
+    viewModelScope.launch {
+      saveRepository.writeSave(updated)
+      _uiState.update { it.copy(isProcessingInboxAction = false) }
+    }
   }
 
   fun clubFor(save: SaveGame): ClubDefinition? =
@@ -1384,6 +1821,9 @@ class MainViewModel(
         tournamentError = null,
         opportunitiesMessage = null,
         messagesFeedback = null,
+        shopFeedback = null,
+        selectedClubPlayerId = null,
+        openedProfileFromPlayers = false,
       )
     }
   }
@@ -1686,7 +2126,25 @@ class MainViewModel(
           _uiState.update { it.copy(currentRoute = AppRoute.MATCH, careerError = null) }
         pro.activeWeekRun?.pendingChallenge != null ->
           _uiState.update { it.copy(currentRoute = AppRoute.CONTINUE, careerError = null) }
-        else -> resumeProRun(currentSave)
+        else -> {
+          val monthKey = currentSave.player.gameDate.take(7)
+          val unplayed =
+            if (pro.activeWeekRun == null && state.drillPromptDismissedMonthKey != monthKey) {
+              firstUnplayedStrikerDrill(currentSave)
+            } else {
+              null
+            }
+          if (unplayed != null) {
+            _uiState.update {
+              it.copy(
+                unplayedDrillPrompt = unplayed,
+                drillPromptDismissedMonthKey = monthKey,
+              )
+            }
+          } else {
+            resumeProRun(currentSave)
+          }
+        }
       }
       return
     }
@@ -1709,7 +2167,76 @@ class MainViewModel(
       _uiState.update { it.copy(currentRoute = AppRoute.CONTINUE, careerError = null) }
       return
     }
+    val monthKey = currentSave.player.gameDate.take(7)
+    val unplayed =
+      if (
+        currentSave.activeAcademyWeekRun == null &&
+        currentSave.activeMonthRun == null &&
+        state.drillPromptDismissedMonthKey != monthKey
+      ) {
+        firstUnplayedStrikerDrill(currentSave)
+      } else {
+        null
+      }
+    if (unplayed != null) {
+      _uiState.update {
+        it.copy(
+          unplayedDrillPrompt = unplayed,
+          drillPromptDismissedMonthKey = monthKey,
+        )
+      }
+      return
+    }
     resumeMonthRun(currentSave)
+  }
+
+  fun onDismissUnplayedDrillPrompt() {
+    _uiState.update { it.copy(unplayedDrillPrompt = null) }
+  }
+
+  fun onPlayPromptedDrill() {
+    val prompt = _uiState.value.unplayedDrillPrompt ?: return
+    _uiState.update { it.copy(unplayedDrillPrompt = null) }
+    onPlayDrill(prompt.slotIndex, prompt.drillType, prompt.level)
+  }
+
+  fun onSkipPromptedDrillAndContinue() {
+    val state = _uiState.value
+    val prompt = state.unplayedDrillPrompt ?: return
+    val currentSave = state.activeSave?.withSeasonBaseline() ?: return
+    val monthKey = currentSave.player.gameDate.take(7)
+    var updatedProgress = currentSave.drillProgress
+    prompt.allUnplayedSlots.forEach { (slotIdx, drillType, level) ->
+      updatedProgress =
+        StrikerDrillEngine.recordDrillResult(
+          progress = updatedProgress,
+          slotIndex = slotIdx,
+          drillType = drillType,
+          level = level,
+          hits = null,
+          totalShots = null,
+          skipped = true,
+        ).updatedProgress
+    }
+    val updatedSave =
+      currentSave.copy(
+        schemaVersion = CURRENT_SAVE_SCHEMA_VERSION,
+        savedAtIso = currentUtcIsoTimestamp(),
+        drillProgress = updatedProgress,
+      )
+    _uiState.update {
+      it.copy(
+        activeSave = updatedSave,
+        unplayedDrillPrompt = null,
+        drillPromptDismissedMonthKey = monthKey,
+      )
+    }
+    viewModelScope.launch { saveRepository.writeSave(updatedSave) }
+    if (updatedSave.proCareer != null) {
+      resumeProRun(updatedSave)
+    } else {
+      resumeMonthRun(updatedSave)
+    }
   }
 
   private fun resumeProRun(currentSave: SaveGame) {
@@ -1775,11 +2302,12 @@ class MainViewModel(
         nextSave.showingMonthReport && nextSave.lastMonthReport != null -> AppRoute.MONTH_REPORT
         else -> AppRoute.CONTINUE
       }
-    when (val result = saveRepository.writeSave(nextSave)) {
+    val syncedSave = runDueOffSeasonBatches(_uiState.value.activeSave, nextSave)
+    when (val result = saveRepository.writeSave(syncedSave)) {
       is SaveWriteResult.Success ->
         _uiState.update {
           it.copy(
-            activeSave = nextSave,
+            activeSave = syncedSave,
             saveStatus = SaveUiStatus.Available,
             isSimulatingMonth = false,
             currentRoute = nextRoute,
@@ -1804,11 +2332,12 @@ class MainViewModel(
         nextSave.showingMonthReport && nextSave.lastMonthReport != null -> AppRoute.MONTH_REPORT
         else -> AppRoute.CONTINUE
       }
-    when (val result = saveRepository.writeSave(nextSave)) {
+    val syncedSave = runDueOffSeasonBatches(_uiState.value.activeSave, nextSave)
+    when (val result = saveRepository.writeSave(syncedSave)) {
       is SaveWriteResult.Success ->
         _uiState.update {
           it.copy(
-            activeSave = nextSave,
+            activeSave = syncedSave,
             saveStatus = SaveUiStatus.Available,
             isSimulatingMonth = false,
             currentRoute = nextRoute,
@@ -2426,6 +2955,9 @@ class MainViewModel(
         tournamentError = null,
         opportunitiesMessage = null,
         messagesFeedback = null,
+        shopFeedback = null,
+        isBuyingShopItem = false,
+        isProcessingInboxAction = false,
       )
     }
     refreshSaveStatus()
@@ -2449,6 +2981,7 @@ class MainViewModel(
     private val tournamentCatalogRepository: TournamentCatalogRepository,
     private val clubRepository: ClubRepository,
     private val scenarioRepository: ScenarioRepository,
+    private val worldPlayerRepository: WorldPlayerRepository? = null,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -2465,6 +2998,7 @@ class MainViewModel(
           tournamentCatalogRepository = tournamentCatalogRepository,
           clubRepository = clubRepository,
           scenarioRepository = scenarioRepository,
+          worldPlayerRepository = worldPlayerRepository,
         ) as T
       }
       throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

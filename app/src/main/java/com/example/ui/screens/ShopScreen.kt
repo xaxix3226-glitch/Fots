@@ -456,4 +456,4 @@ fun ShopScreen(
 }
 
 private fun formatRand(amount: Long): String =
-  "R" + NumberFormat.getIntegerInstance(Locale.US).format(amount)
+  com.example.domain.logic.Currency.formatEuro(amount)

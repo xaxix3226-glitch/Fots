@@ -20,6 +20,8 @@ import com.example.data.AssetScenarioRepository
 import com.example.data.AssetSpecialSkillRepository
 import com.example.data.AssetTournamentCatalogRepository
 import com.example.data.JsonFileSaveRepository
+import com.example.data.db.WorldDatabase
+import com.example.data.db.WorldPlayerRepository
 import com.example.ui.AppRoute
 import com.example.ui.MainViewModel
 import com.example.ui.SaveUiStatus
@@ -30,17 +32,21 @@ import com.example.ui.screens.CareerScreen
 import com.example.ui.screens.ClubWheelScreen
 import com.example.ui.screens.ContractSummaryScreen
 import com.example.ui.screens.CreatePlayerScreen
+import com.example.ui.screens.ExpiringOfferDialog
+import com.example.ui.screens.InboxScreen
 import com.example.ui.screens.InformalChallengeDialog
 import com.example.ui.screens.JobsScreen
 import com.example.ui.screens.MatchScreen
-import com.example.ui.screens.MessagesScreen
 import com.example.ui.screens.MonthReportScreen
 import com.example.ui.screens.OpportunitiesScreen
 import com.example.ui.screens.PlannerScreen
+import com.example.ui.screens.PlayersScreen
 import com.example.ui.screens.RevealScreen
 import com.example.ui.screens.ScenarioScreen
+import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.SkillRevealScreen
 import com.example.ui.screens.StartScreen
+import com.example.ui.screens.TournamentHistoryScreen
 import com.example.ui.screens.TournamentScreen
 import com.example.ui.screens.AerialDrillScreen
 import com.example.ui.screens.ConesDrillScreen
@@ -49,12 +55,14 @@ import com.example.ui.screens.FirstTouchDrillScreen
 import com.example.ui.screens.SprintsDrillScreen
 import com.example.ui.screens.TrophyCabinetScreen
 import com.example.ui.screens.WheelScreen
+import com.example.ui.screens.WorldGenProgressOverlay
 import com.example.domain.model.StrikerDrillType
 import com.example.ui.theme.RoadToProTheme
 
 class MainActivity : ComponentActivity() {
 
   private val viewModel: MainViewModel by viewModels {
+    val worldDb = WorldDatabase.getInstance(applicationContext)
     MainViewModel.Factory(
       saveRepository = JsonFileSaveRepository(filesDir = applicationContext.filesDir),
       nationRepository = AssetNationRepository(assetManager = applicationContext.assets),
@@ -67,6 +75,7 @@ class MainActivity : ComponentActivity() {
       tournamentCatalogRepository = AssetTournamentCatalogRepository(assetManager = applicationContext.assets),
       clubRepository = AssetClubRepository(assetManager = applicationContext.assets),
       scenarioRepository = AssetScenarioRepository(assetManager = applicationContext.assets),
+      worldPlayerRepository = WorldPlayerRepository(database = worldDb),
     )
   }
 
@@ -194,28 +203,46 @@ class MainActivity : ComponentActivity() {
                 save = save,
                 currentClub = viewModel.clubFor(save),
                 parentClub = viewModel.parentClubFor(save),
+                league = viewModel.leagueTableFor(save),
                 isBusy = uiState.isSimulatingMonth,
                 errorMessage = uiState.careerError,
+                unplayedDrillPrompt = uiState.unplayedDrillPrompt,
                 onPlanClicked = viewModel::onOpenPlanner,
-                onAttributesClicked = viewModel::onOpenAttributes,
+                onAttributesClicked = { viewModel.onOpenAttributes(initialTab = 0) },
+                onSeasonClicked = { viewModel.onOpenAttributes(initialTab = 1) },
                 onTournamentsClicked = viewModel::onOpenTournaments,
                 onJobsClicked = viewModel::onOpenJobs,
                 onOpportunitiesClicked = viewModel::onOpenOpportunities,
-                onMessagesClicked = viewModel::onOpenMessages,
+                onMessagesClicked = viewModel::onOpenInbox,
+                onShopClicked = viewModel::onOpenShop,
                 onTrophiesClicked = viewModel::onOpenTrophies,
                 onLeagueTableClicked = viewModel::onOpenLeagueTable,
                 onRelationshipsClicked = viewModel::onOpenRelationships,
+                onPlayersClicked = viewModel::onOpenPlayers,
                 onViewSummaryClicked = viewModel::onOpenContractSummary,
                 onPlayMonthClicked = viewModel::onPlayMonthClicked,
+                onPlayPromptedDrill = viewModel::onPlayPromptedDrill,
+                onSkipPromptedDrill = viewModel::onSkipPromptedDrillAndContinue,
+                onDismissDrillPrompt = viewModel::onDismissUnplayedDrillPrompt,
                 onBack = viewModel::onNavigateBack,
               )
               val pendingChallenge =
                 save.proCareer?.activeWeekRun?.pendingChallenge ?: save.activeMonthRun?.pendingChallenge
-              pendingChallenge?.let { challenge ->
+              if (pendingChallenge != null) {
                 InformalChallengeDialog(
-                  challenge = challenge,
+                  challenge = pendingChallenge,
                   onContinue = viewModel::onAcknowledgeChallengeClicked,
                 )
+              } else {
+                val expiringOffer = viewModel.expiringOfferFor(save)
+                if (expiringOffer != null) {
+                  ExpiringOfferDialog(
+                    offer = expiringOffer,
+                    onAccept = { viewModel.onExpiringOfferAccept(expiringOffer) },
+                    onDecline = { viewModel.onExpiringOfferDecline(expiringOffer) },
+                    onLater = { viewModel.onExpiringOfferLater(expiringOffer) },
+                  )
+                }
               }
             } else {
               StartScreen(
@@ -262,7 +289,8 @@ class MainActivity : ComponentActivity() {
               AttributesScreen(
                 player = save.player,
                 save = save,
-                onBack = viewModel::onReturnToCareer,
+                initialTabIndex = uiState.profileInitialTab,
+                onBack = viewModel::onReturnFromPlayerProfile,
               )
             } else {
               StartScreen(
@@ -336,6 +364,7 @@ class MainActivity : ComponentActivity() {
                 onSneakIntoOffer = viewModel::onSneakIntoTournament,
                 onSelectDayMode = viewModel::onSelectTournamentDayMode,
                 onLeaveFinishedTournament = viewModel::onLeaveFinishedTournament,
+                onHistoryClicked = viewModel::onOpenTournamentHistory,
                 onBack = viewModel::onReturnToCareer,
               )
             } else {
@@ -433,10 +462,10 @@ class MainActivity : ComponentActivity() {
               )
             }
           }
-          AppRoute.MESSAGES -> {
+          AppRoute.INBOX -> {
             val save = uiState.activeSave
-            if (save != null && save.proCareer != null) {
-              MessagesScreen(
+            if (save != null) {
+              InboxScreen(
                 save = save,
                 activeClub = viewModel.clubFor(save),
                 parentClub = viewModel.parentClubFor(save),
@@ -445,13 +474,52 @@ class MainActivity : ComponentActivity() {
                 canRequestTransfer = viewModel.canRequestTransfer(save),
                 canRefuseToPlay = viewModel.canRefuseToPlay(save),
                 feedbackMessage = uiState.messagesFeedback,
-                isBusy = uiState.isSimulatingMonth,
+                isBusy = uiState.isSimulatingMonth || uiState.isProcessingInboxAction,
+                onInboxChoiceSelected = viewModel::onInboxChoiceSelected,
+                onDismissAgent = viewModel::onDismissAgent,
                 onRequestLoan = viewModel::onRequestLoan,
                 onRequestTransfer = viewModel::onRequestTransfer,
                 onRefuseToPlay = viewModel::onRefuseToPlay,
-                onAcceptOffer = viewModel::onAcceptProOffer,
-                onDeclineOffer = viewModel::onDeclineProOffer,
+                onAcceptProOffer = viewModel::onAcceptProOffer,
+                onDeclineProOffer = viewModel::onDeclineProOffer,
+                onOpenOpportunities = viewModel::onOpenOpportunities,
+                onTabOpened = viewModel::onInboxTabOpened,
                 onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.SHOP -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              ShopScreen(
+                save = save,
+                itemStatusProvider = { item -> viewModel.shopItemStatus(save, item) },
+                feedbackMessage = uiState.shopFeedback,
+                isBusy = uiState.isSimulatingMonth || uiState.isBuyingShopItem,
+                onBuyItem = viewModel::onBuyShopItem,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.TOURNAMENT_HISTORY -> {
+            val save = uiState.activeSave
+            if (save != null) {
+              TournamentHistoryScreen(
+                history = save.tournamentHistory,
+                totals = save.tournamentHistoryTotals,
+                onBack = viewModel::onReturnToTournaments,
               )
             } else {
               StartScreen(
@@ -465,8 +533,12 @@ class MainActivity : ComponentActivity() {
             val save = uiState.activeSave
             if (save != null) {
               // The league hub: table, fixtures, top players and your own stats, updated after each match.
+              val teamKey = uiState.selectedLeagueTeamKey
               LeagueScreen(
-                season = save.leagueSeason,
+                save = save,
+                selectedTeamKey = teamKey,
+                onSelectTeam = viewModel::onSelectLeagueTeam,
+                season = viewModel.leagueSeasonForTeam(save, teamKey),
                 userClubId = save.clubId,
                 onBack = viewModel::onReturnToCareer,
               )
@@ -487,6 +559,47 @@ class MainActivity : ComponentActivity() {
                 coachTrust = save.coachTrust,
                 harmony = save.teammateHarmony,
                 onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.PLAYERS -> {
+            val save = uiState.activeSave
+            val club = save?.let { viewModel.clubFor(it) }
+            val squad = save?.clubSquad
+            if (save != null && club != null && squad != null) {
+              PlayersScreen(
+                save = save,
+                clubName = club.name,
+                squad = squad,
+                onPlayerClick = viewModel::onOpenClubPlayerProfile,
+                onBack = viewModel::onReturnToCareer,
+              )
+            } else {
+              StartScreen(
+                saveStatus = uiState.saveStatus,
+                onNewCareer = viewModel::onNewCareerClicked,
+                onContinue = viewModel::onContinueClicked,
+              )
+            }
+          }
+          AppRoute.PLAYER_PROFILE -> {
+            val save = uiState.activeSave
+            val clubPlayer =
+              uiState.selectedClubPlayerId?.let { id ->
+                save?.clubSquad?.players?.firstOrNull { it.id == id }
+              }
+            if (save != null && clubPlayer != null) {
+              AttributesScreen(
+                player = save.player,
+                save = null,
+                clubPlayer = clubPlayer,
+                onBack = viewModel::onReturnFromPlayerProfile,
               )
             } else {
               StartScreen(
@@ -591,6 +704,10 @@ class MainActivity : ComponentActivity() {
             }
           }
         }
+        WorldGenProgressOverlay(
+          state = uiState.worldGenState,
+          onDismissReport = viewModel::onDismissWorldGenReport,
+        )
       }
     }
   }

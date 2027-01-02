@@ -32,7 +32,7 @@ object PlayerBounds {
 /**
  * Core player record.
  * Deliberately excludes overall rating and potential value.
- * [money] is stored in whole South African rand for all nationalities.
+ * [money] is stored in whole euros for all nationalities.
  */
 data class Player(
   val firstName: String,
@@ -55,6 +55,7 @@ data class Player(
   val familyWealth: FamilyWealth,
   val academyTier: AcademyTier? = null,
   val injuries: List<Injury> = emptyList(),
+  val heightCm: Int = 0,
 ) {
   /** Combined display name used across all screens. */
   val name: String

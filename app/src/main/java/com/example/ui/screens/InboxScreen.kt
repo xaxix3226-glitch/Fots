@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,10 +93,14 @@ fun InboxScreen(
   onOpenOpportunities: () -> Unit,
   onBack: () -> Unit,
   modifier: Modifier = Modifier,
+  onTabOpened: (InboxTab) -> Unit = {},
 ) {
   BackHandler(onBack = onBack)
 
   var selectedTab by remember { mutableStateOf(InboxTab.PROFESSIONAL) }
+  LaunchedEffect(selectedTab) {
+    onTabOpened(selectedTab)
+  }
   val isPro = save.proCareer != null
   val signedAgent = save.relationships.agent
   val activeSponsor = save.inbox.activeSponsor
@@ -270,7 +275,7 @@ fun InboxScreen(
                       color = TealPrimary,
                     )
                     Text(
-                      text = "R${activeSponsor.monthlyPay}/month · ${activeSponsor.monthsRemaining} months left",
+                      text = "€${activeSponsor.monthlyPay}/month · ${activeSponsor.monthsRemaining} months left",
                       style = MaterialTheme.typography.bodyMedium,
                       color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -345,6 +350,40 @@ fun InboxScreen(
                       style = MaterialTheme.typography.labelLarge,
                       color = MaterialTheme.colorScheme.primary,
                     )
+                    save.proCareer?.let { pro ->
+                      if (!pro.isFreeAgent) {
+                        Row(
+                          modifier = Modifier.fillMaxWidth(),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                          Text(
+                            text = "${stringResource(id = R.string.label_coach_trust)}: ${save.coachTrust}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("inbox_coach_trust"),
+                          )
+                          Text(
+                            text = stringResource(id = R.string.label_pro_role_format, pro.role.displayName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                          )
+                        }
+                        if (save.coachTrust < 20) {
+                          Text(
+                            text = stringResource(id = R.string.label_pro_frozen_out),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                          )
+                        }
+                        if (pro.refusingToPlay) {
+                          Text(
+                            text = stringResource(id = R.string.label_pro_refusing_play),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                          )
+                        }
+                      }
+                    }
                     Row(
                       modifier = Modifier.fillMaxWidth(),
                       horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -388,7 +427,7 @@ fun InboxScreen(
               item(key = "youth_pro_offer_${youthProOffer.id}") {
                 YouthOfferSummaryCard(
                   title = "Pro contract offer: ${youthProOffer.clubName}",
-                  body = "R${youthProOffer.monthlyWage}/month senior contract waiting.",
+                  body = "€${youthProOffer.monthlyWage}/month senior contract waiting.",
                   onReview = onOpenOpportunities,
                 )
               }
@@ -677,7 +716,7 @@ private fun YouthAcademyOfferCard(offer: ClubOffer, onReview: () -> Unit) {
 private fun TrialInviteInboxCard(invite: TrialOpportunity, onReview: () -> Unit) {
   YouthOfferSummaryCard(
     title = "Trial invite: ${invite.clubName}",
-    body = "Expires ${GameCalendar.formatMonthYear(invite.expiresDate)} · Fee R${invite.cost}.",
+    body = "Expires ${GameCalendar.formatMonthYear(invite.expiresDate)} · Fee €${invite.cost}.",
     onReview = onReview,
   )
 }

@@ -155,15 +155,15 @@ class PlayerGeneratorTest {
       when (player.familyWealth) {
         FamilyWealth.STRUGGLING -> {
           wealthStruggling++
-          assertEquals(50L, player.money)
+          assertEquals(3L, player.money)
         }
         FamilyWealth.COMFORTABLE -> {
           wealthComfortable++
-          assertEquals(200L, player.money)
+          assertEquals(10L, player.money)
         }
         FamilyWealth.WEALTHY -> {
           wealthWealthy++
-          assertEquals(600L, player.money)
+          assertEquals(30L, player.money)
         }
       }
 

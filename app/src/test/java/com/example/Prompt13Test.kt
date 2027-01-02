@@ -199,10 +199,10 @@ class Prompt13Test {
     assertEquals(11, Stage7Engine.proClubLevel(engL1))
     assertEquals(8, Stage7Engine.proClubLevel(saC))
 
-    assertEquals(40_000L, Stage7Engine.proMonthlyWage(engHigh))
-    assertEquals(12_000L, Stage7Engine.proMonthlyWage(engChamp))
-    assertEquals(8_000L, Stage7Engine.proMonthlyWage(engL1))
-    assertEquals(3_000L, Stage7Engine.proMonthlyWage(saC))
+    assertEquals(2_000L, Stage7Engine.proMonthlyWage(engHigh))
+    assertEquals(600L, Stage7Engine.proMonthlyWage(engChamp))
+    assertEquals(400L, Stage7Engine.proMonthlyWage(engL1))
+    assertEquals(150L, Stage7Engine.proMonthlyWage(saC))
 
     val signed = signedProSave(engL1, contractYears = 3)
     assertNull(signed.activeJobId)
@@ -213,7 +213,7 @@ class Prompt13Test {
     val pro = signed.proCareer
     assertNotNull(pro)
     assertEquals(engL1.id, pro!!.activeClubId)
-    assertEquals(8_000L, pro.monthlyWage)
+    assertEquals(400L, pro.monthlyWage)
     assertEquals(1, pro.currentWeek)
     assertEquals(ProRole.YOUTH, pro.role)
     assertEquals(4, pro.weeklySlots.size)
@@ -250,7 +250,7 @@ class Prompt13Test {
         trainingPlan = MonthlyPlan(drill1Points = 1),
       )
 
-    // Play 4 weekly turns through August -> should sum to 4x 2,000 = 8,000 wage and -3 whole happiness (-0.75 * 4).
+    // Play 4 weekly turns through August -> should sum to 4x 100 = 400 wage and -3 whole happiness (-0.75 * 4).
     for (week in 1..4) {
       save = engine.startOrResumeProTurn(save, "2032-08-01T00:00:00Z", seed = 100L + week)
       val weekPro = save.proCareer!!
@@ -271,14 +271,14 @@ class Prompt13Test {
         save = engine.acknowledgeProMatchAndContinue(save, "2032-08-01T00:00:00Z")
       }
       assertTrue(save.lastMonthReport?.isProReport == true)
-      assertEquals(2_000L, save.lastMonthReport?.moneyDelta)
+      assertEquals(100L, save.lastMonthReport?.moneyDelta)
     }
-    assertEquals(8_000L, save.player.money)
+    assertEquals(400L, save.player.money)
     assertEquals(77, save.player.happiness) // 80 - 3 over 4 weeks
     assertEquals("2032-09-01", save.player.gameDate)
     assertEquals(1, save.proCareer!!.currentWeek)
 
-    // Test June off-season turn: 15 rest points, +50 recovery, full 8,000 wage, no match.
+    // Test June off-season turn: 15 rest points, +50 recovery, full 400 wage, no match.
     val juneSave =
       save.copy(
         player = save.player.copy(gameDate = "2033-06-01", energy = 40, money = 0L),
@@ -291,7 +291,7 @@ class Prompt13Test {
     val afterJune = engine.startOrResumeProTurn(juneSave, "2033-06-01T00:00:00Z", seed = 55L)
     assertNull(afterJune.proCareer?.activeWeekRun)
     assertEquals(100, afterJune.player.energy) // 40 + 50 recovery + 16x10 REST = 100
-    assertEquals(8_000L, afterJune.player.money)
+    assertEquals(400L, afterJune.player.money)
     assertEquals("2033-07-01", afterJune.player.gameDate)
   }
 
@@ -459,7 +459,7 @@ class Prompt13Test {
     val pro = backfilled.proCareer
     assertNotNull(pro)
     assertEquals("eng_a_1", pro!!.activeClubId)
-    assertEquals(40_000L, pro.monthlyWage)
+    assertEquals(2_000L, pro.monthlyWage)
     assertEquals(2035, pro.contractEndYear)
   }
 

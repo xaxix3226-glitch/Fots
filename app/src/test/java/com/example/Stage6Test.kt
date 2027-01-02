@@ -330,9 +330,9 @@ class Stage6Test {
   @Test
   fun `money allowances job pay and coach sponsorship work accurately`() {
     val coordinator = makeCoordinator()
-    assertEquals(20L, Stage6MonthCoordinator.allowanceFor(FamilyWealth.STRUGGLING))
-    assertEquals(80L, Stage6MonthCoordinator.allowanceFor(FamilyWealth.COMFORTABLE))
-    assertEquals(250L, Stage6MonthCoordinator.allowanceFor(FamilyWealth.WEALTHY))
+    assertEquals(1L, Stage6MonthCoordinator.allowanceFor(FamilyWealth.STRUGGLING))
+    assertEquals(4L, Stage6MonthCoordinator.allowanceFor(FamilyWealth.COMFORTABLE))
+    assertEquals(13L, Stage6MonthCoordinator.allowanceFor(FamilyWealth.WEALTHY))
 
     val job = coordinator.getJob("kids_coach")!!
     val saveWithJob =
@@ -343,9 +343,9 @@ class Stage6Test {
         plan = MonthlyPlan(jobPoints = 3, restPoints = 12).sanitizedForPosition(Position.ST, hasActiveJob = true, age = 15),
       )
     val afterMonth = coordinator.startOrResumeMonth(saveWithJob, "2027-07-01T00:00:00Z", seed = 77L)
-    // Allowance (20) + Kids' coach pay (200) = 220 -> 10 + 220 = 230
-    assertEquals(230L, afterMonth.player.money)
-    assertEquals(220L, afterMonth.lastMonthReport?.moneyDelta)
+    // Allowance (1) + Kids' coach pay (10) = 11 -> 10 + 11 = 21
+    assertEquals(21L, afterMonth.player.money)
+    assertEquals(11L, afterMonth.lastMonthReport?.moneyDelta)
     assertEquals(0.05, afterMonth.player.attributes.mentality.leadership.progress, 1e-6)
 
     // Struggling player with rep >= 10 can enter tournament even with money < entryFee (20% coach pays).

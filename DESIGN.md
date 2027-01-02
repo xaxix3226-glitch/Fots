@@ -567,3 +567,98 @@ Supported nations (12):
 - **Verification:** `compile_applet` succeeded; `./gradlew :app:testDebugUnitTest` passed **23 suites, 145 tests, 0 failures, 0 errors, 0 skipped** (`ShopTest` 7 tests covering catalog prices, best-only boots match bonus and 12-month wear-out, Surge weekly vs monthly limits and unaffordability, Ball + Cones additive SPEED multiplier and team-training exclusion, Recovery kit rest-day bonuses across monthly/academy/pro, Physio per-injury usage, and `v18 -> v19` migration + repository round-trip).
 - **Could not test:** Live emulator/on-device rendering and interactive taps across `CareerScreen -> ShopScreen` category/item expansion and purchase confirmation dialogs (no Android Emulator or ADB available in this container).
 
+### Prompt 14 Update — 15-Point Effort Planner (`schemaVersion = 20`)
+- **Monthly Effort Budget (`TrainingModels.kt`, `PlannerScreen.kt`):**
+  - Replaced the 16 monthly slots, Specialise, and Intensities with **`MONTHLY_EFFORT_BUDGET = 15`** effort points per month, persisted and repeated each month until changed.
+  - Shows points left and expected end-of-month energy at the top. Team training remains automatic.
+  - **Study** row stays hidden while `SchoolRules.frozen = true` (no grade changes or school benching).
+- **Rows & Rules:**
+  - **Drill 1 / Drill 2** (`0–6` points each, `0` = no gain): gain scales by `points / 5` × grade × level. Energy cost is **`EFFORT_DRILL_ENERGY_COST = 8`** per drill point. Each point above **`3`** adds **`1%`** injury risk, doubled when energy is red.
+    - **Strikers** keep the drill chooser, 25 levels, mini-games, and Skip (`100%`).
+    - **Other positions** pick a training group suited to their position and receive the Skip grade (`100%`).
+  - **Rest:** restores **`15`** energy per point (`EFFORT_REST_ENERGY_RESTORE = 15`).
+  - **Friends and family:** raises happiness (`+4`/pt) and all active bonds (`+2`/pt) together.
+  - **Job:** shown only when `15+` and employed; max **`5`** points, pay = `monthlyPay * points / 3`.
+  - **Street match / Informal challenge:** `2` points each, shown only when currently available.
+- **Migration (`v19 -> v20`):** `MigrationV19ToV20` converts existing saves' 16-slot plans into monthly effort points.
+
+### Inbox, Shop & Tournament History Wiring Update (Completed, `schemaVersion = 20`)
+- **Navigation (`AppRoute`, `MainActivity.kt`, `MainViewModel.kt`):**
+  - Added `AppRoute.INBOX`, `AppRoute.SHOP`, and `AppRoute.TOURNAMENT_HISTORY`.
+  - Removed `AppRoute.MESSAGES` after moving full parity into `InboxScreen` (`coachTrust`, `role`, frozen-out status when `coachTrust < 20`, refusing-to-play status, loan/transfer/refuse-to-play actions, and offers). `MessagesScreen.kt` remains on disk unreferenced and unrouted.
+  - `CareerScreen` shows **Messages** (displaying `InboxEngine.totalUnreadCount`) and **Shop** (`career_shop_button`) in a 2-column row for **both** youth/school/academy and pro careers, and pairs `League table` and `Relationships` in a single row to keep the bottom bar compact.
+  - `TournamentScreen` adds a **History** button opening `TournamentHistoryScreen`; back navigation returns to `Tournaments`.
+- **Inbox Rules & Team News (`InboxEngine.kt`, `AcademyWeeklyEngine.kt`, `ProCareerEngine.kt`, `Stage6MonthCoordinator.kt`):**
+  - **School & academy:** Doctor, Fitness, Family, Best friend, Partner (only if one exists), Teammate extra session (only if a mentor exists), Free boots (`15+`, rep `30+`), and Paid sponsor (`18+`, rep `40+`). Non-academy senders are `"Doctor"` and `"Fitness"` (academy/pro use `"Club Doctor"` and `"Fitness Coach"`).
+  - **Academy only:** Head coach noticed you, Squad selection, and Team news. School report cards stay skipped while `SchoolRules.frozen == true`. Agent stays pro only.
+  - Generates **once per new in-game month** (tracked via `lastGeneratedMonthKey`; never weekly, never rerolled on reopen). Non-pro sponsor payouts run in `Stage6MonthCoordinator.finalizeCompletedMonth`.
+  - `InboxScreen` marks **only the currently open tab** as read (`LaunchedEffect(selectedTab)`), and `ExpiringOfferDialog` displays once on `CareerScreen` when no pending challenge is blocking.
+  - `InboxEngine.addLeagueMatchTeamNews` posts team news **once after every league match** across all modes (academy weekly injured/rested/played fixtures, monthly played and missed/rested rounds, and pro league matches); the duplicate monthly `teamNewsLine` in `ProCareerEngine` was removed.
+  - All Inbox replies, loan/transfer/refuse actions, and offer accepts/declines are guarded by `isProcessingInboxAction` and saved immediately via `saveRepository.writeSave`.
+- **Shop Wiring (`MainViewModel.kt`, `ShopScreen.kt`):**
+  - Wired to `ShopEngine.itemStatus` and `ShopEngine.purchase`, checking money and limits, guarded against double taps by `isBuyingShopItem`, and saved immediately on purchase.
+- **Tournament Bracket & History Recording (`Stage6MonthCoordinator.kt`):**
+  - `enterTournamentInternal` initializes the bracket via `LeagueAndRivalsEngine.initializeTournamentBracket` and stores `teams` and `remainingTeamIds` on `ActiveTournamentState`.
+  - `startTournamentDay` pulls the paired bracket opponent (`t_team_0`'s partner) for name, strength, and squads; `REST` mode uses bracket team strengths for deterministic scores with `userStatLine = null`.
+  - `finalizeTournamentMatch` forwards real match goals, shootout result, and `MatchPlayerStatLine` to `finishTournamentDay`.
+  - `finishTournamentDay` guards against re-running finished tournaments, checks active injury withdrawal, calls `LeagueAndRivalsEngine.advanceTournamentRoundAndMaybeFinish` (simulating other matches and remaining rounds after knockout or injury withdrawal), and on finish records the tournament via `buildHistoryRecord` + `appendTournamentHistory` (deduped by record ID; no legacy history invented).
+- **Verification:**
+  - `compile_applet` succeeded.
+  - `./gradlew :app:testDebugUnitTest --console=plain --info` passed (including new `WiringAndSimulationTest` covering shop limits/persistence, school vs academy inbox rules/senders/once-per-month/tab-read/saved replies, and 12 simulated 1/2/3-day tournaments + 3 academy weekly months / 12 weeks).
+  - Simulation output: `SIM_SUMMARY: tournaments=12, wins=4, runnersUp=5, goals=9, assists=11, leagueFixturesPlayed=32, teamNewsMsgs=12`.
+  - Confirmed `CoreAttributes.kt`, `HomeHeader.kt`, and `FinishingDrillScreen.kt` (plus other drill screens) are present on disk.
+- **Could not test:**
+  - No `.git` repository exists in this container, so `git pull` from `main` could not be executed.
+  - No Android Emulator or ADB is available for live rendering, touch/tap flows, double-tap UI timing, tab switching, `ExpiringOfferDialog` dismissal, scrolling, or hardware back-button checks.
+
+### Club Squads, Euro Currency, Market Value & Players Screen (Completed, `schemaVersion = 21`)
+- **No Overall Rating:** No overall rating is computed, stored, or displayed anywhere for the user or any club player.
+- **Currency Conversion (`Currency.kt`, `R20 = €1`, rounded half-up):**
+  - Converted all money values, assets (`jobs.json`, `scenarios.json`), `strings.xml`, shop prices (`ShopModels.kt`), club wages (`Stage7Models.kt`, `Stage7Engine.kt`), starting family wealth (`PlayerGenerator.kt`), allowances/entry fees (`Stage6MonthCoordinator.kt`), sponsor pay (`InboxEngine.kt`), and UI strings (`ShopScreen`, `RevealScreen`, `PlannerScreen`, `InboxScreen`, `TournamentHistoryScreen`, `Stage8Engine`).
+  - `MigrationV20ToV21` (`SaveMigrator.kt`) converts existing save money fields (`money`, `entryFee`, `prize`, `cost`, `monthlyWage`, `monthlyPay`, `sponsorMonthlyPay`, `moneyDelta`, `allowanceEarned`, `jobEarned`) and text summaries/notices (`body`, `lastDaySummary`, `replyOutcomeText`, `notices`, `scoutNotices`) from Rand to Euro at `R20 = €1`.
+  - Fixed `InboxEngine.paidSponsorMonthlyPay` multiplication order (`(100.0 * reputation.toDouble()) / 40.0`) so half-up rounding is exact.
+- **Persisted 6-Level Club Squads (`ClubSquadModels.kt`, `ClubSquadEngine.kt`, `SquadBuilder.kt`):**
+  - Generates once per club: `6` levels (`U13`, `U15`, `U16`, `U19`, `U21`, `First team`), `18` players per level including the user at their level (`107` generated players), and `1` coach per level (`6` coaches).
+  - Age ranges: `U13 = 12`, `U15 = 13–14`, `U16 = 15`, `U19 = 16–18`, `U21 = 19–21`, `First team = 17–33`.
+  - Nationalities: `U13–U16` all match the club's nation; `U19+` `85%` domestic and `15%` other nations.
+  - Saved once on `SaveGame.clubSquad` and never rerolled; changing clubs discards the old squad and generates a new one. `SquadBuilder` reuses saved coach and level teammates whenever `clubSquad.clubId == club.id`.
+  - Lifecycle hooks in `Stage6MonthCoordinator` and `ProCareerEngine` call `ensureClubSquad`, `ageSquadForNewYear` (January), `startNewSeasonForSquad` (June, saving `seasonBaseline`), `recordLeagueMatchStats` (also in `AcademyWeeklyEngine`), and `updateMarketValuesIfDue` (January & July).
+- **Market Value Engine (`MarketValueEngine.kt`):**
+  - `value = base × age × level × form × stats` with `base = 1,000,000 × 1.5^(keyAvg - 12)`.
+  - Age, level (`U13: 0.05` through `First team A: 20.0`), form (`1 + (avgRating - 7) × 0.15`, clamped `0.85..1.25`, `1.0` with 0 games), and stats (`1.0..1.20` using G/A per game for attackers/midfielders and clean sheets/tackles/saves for defenders/GK) match the confirmed table.
+  - Bounds: `€5,000..€300m`; rounded to `5k` (<100k), `25k` (<1m), `100k` (<10m), else `500k`. Calibration: age 24, `keyAvg = 17`, top club (A), average form (`7.0`) = `€167m`; great form exceeds `€200m`.
+  - Updates in January and July only, keeping up to `20` history entries per player (`MarketValueEntry`) shown with up/down changes.
+- **Players Screen & Shared Player ID (`PlayersScreen.kt`, `AttributesScreen.kt`, `CareerScreen.kt`, `MainViewModel.kt`, `MainActivity.kt`):**
+  - Separate `Players` button (`career_players_button`) on `CareerScreen`, hidden when `currentClub == null`; `Relationships` stays unchanged. No transfer market screen yet.
+  - Flat `LazyColumn` showing the user's current-level coach at the top (age, nationality, style) followed by all club players including the user (no team headings/tabs), sorted highest market value first by default.
+  - Each row shows avatar, name, nationality, position, age, apps, goals, assists, average rating, and market value. Filter button opens a team level, position, and sort (`Value`, `Age`, `Goals`) dialog with `rememberSaveable` state.
+  - Tapping a player opens the shared `AttributesScreen` Player ID (back returns to `Players`): hides `Family` for other players, keeps pitch/highlight/all 18 outfield (+ 4 GK for GK) attributes with `seasonBaseline` deltas, displays market value and 20-entry history, and starts History/Honours empty for others.
+- **Verification:**
+  - `./gradlew :app:testDebugUnitTest --console=plain` passed (`197/197` tests green, including new `ClubSquadAndMarketValueTest` and updated euro assertions in `PlayerGeneratorTest`, `Prompt13Test`, `Prompt22Test`, `ShopTest`, `Stage6Test`, `Stage7Test`, `Stage8Test`, and `WiringAndSimulationTest`).
+  - `compile_applet` result verified after final edit.
+- **Could not test:**
+  - No Android Emulator or ADB is available to verify live rendering, `PlayersScreen` scrolling, Filter dialog interactions, Player ID navigation and back-button state preservation, or frame-rate smoothness on a 4 GB tablet.
+
+### Prompts 4 & 5 — Match Strength Model, Position Weights, 11 Formations & Team Colour Bars (Completed, `schemaVersion = 23`, Room `v2`)
+- **Position-Weighted Player Scores (`MatchStrengthEngine.kt`):**
+  - Attributes capped at `1..20` per match calculation (never shown in UI).
+  - Exact position-weighted `attackScore` and `defenceScore` formulas across `CB`, `LB`/`RB`, `CDM` (defensive mid), `CM`/`LM`/`RM` (balanced mids), `CAM`/`LW`/`RW` (attacking mids/wingers), `ST`, and `GK`.
+  - **Hidden keeper height (`heightCm`):** `+0.1` per cm above `188 cm`, `-0.1` per cm below `188 cm`, clamped to `±1.0`. Missing GK heights are backfilled deterministically during `MigrationV22ToV23` (saves) and `WorldPlayerRepository` (`WorldDatabase.MIGRATION_1_2`); current saves preserve `heightCm` losslessly. Never shown in UI.
+- **Starting 11 Ratings, 11 Formations & Team Colours (`FormationStyle`, `TeamColorsCatalog`):**
+  - 11 `FormationStyle` entries with unique IDs (`4-3-3`, `4-2-3-1`, `4-4-2`, `4-4-2-diamond`, `4-1-4-1`, `4-3-2-1`, `4-2-2-2`, `3-5-2`, `3-4-3`, `5-3-2`, `5-4-1`); every club deterministically maps to a formation ID and generated primary/secondary team colours.
+  - Team `Attack` & `Defence` ratings derive strictly from the active Starting 11 on pitch (team weights: `ST` `3/0.3`, `LW/RW/CAM` `2.5/0.5`, `CM/LM/RM` `1.75/1.75`, `CDM/LB/RB` `1.0/2.5`, `CB` `0.3/3.0`, `GK` `0.0/3.5`).
+  - Recalculated dynamically after every substitution (AI & user) and rare injury; user active moments also scale with opposing active defender & keeper quality.
+- **Expected Goals & Chance Conversion:**
+  - `xG = base * 1.15^(attack - oppDefence) * formMod * fatigueMult` (`1.5` Home, `1.2` Away, `1.35` Neutral; Pro/Trial fixtures roll Home/Away 50/50; form up to `±7%`, tired `-5%`).
+  - `Chances = Poisson(xG / 0.12)`; per-chance conversion `12% + 2%*(att - def) - 1%*(gk - keeperBaseline)`, clamped `3%..30%`. Better attackers receive higher chance involvement.
+- **Pre-Kickoff UI (`MatchScreen.kt`, `strings.xml`):**
+  - Shows **Attack** and **Defence** horizontal comparison bars filled in each club's generated team colours prior to kickoff, without displaying numbers, weights, or keeper heights.
+- **Verification & 120-Season Simulation:**
+  - `./gradlew :app:testDebugUnitTest --console=plain` passed (`215/215` tests green, 0 failures, 0 skipped, including `MatchStrengthAndSeasonSimTest`, `DomainAndSaveTest`, `TeammateScoringTest`).
+  - `MatchStrengthAndSeasonSimTest.prompt5Required_strongDefenderLowersStarStrikerScoring`: star striker (19) scored `443` vs weak def (6) vs `114` vs strong def (19) over 200 matches.
+  - 120-season simulation results:
+    - Premier League (50 seasons, 19,000 matches): `2.805` goals/match, avg top scorer `24.68` (range `18..37`).
+    - Championship (50 seasons, 27,600 matches): `2.692` goals/match, avg top scorer `29.04` (range `21..40`).
+    - Academy across U13–U21 (20 seasons total, 2,240 matches): U13 `2.540`, U15 `2.661`, U16 `2.817`, U19 `2.645`, U21 `2.842` goals/match (combined `2.701`).
+- **Could not test:** Live Android emulator/ADB rendering of pre-kickoff team colour bars on `MatchScreen` (no emulator or ADB available in this container).
+

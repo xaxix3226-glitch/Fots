@@ -274,18 +274,18 @@ class Stage8Test {
   @Test
   fun `guaranteed money cost disables choice when unaffordable while partial cost stays enabled and clamps at zero`() {
     val eng = engine()
-    val s05 = eng.getScenario("s05")!! // Boots (M-100 all), Bus fare (M-60 all), Borrow boots (0), Walk (0)
-    val poor = samplePlayer(money = 50L)
-    assertFalse(eng.isChoiceEnabled(s05.choices[0], poor)) // Boots needs 100
-    assertFalse(eng.isChoiceEnabled(s05.choices[1], poor)) // Bus fare needs 60
+    val s05 = eng.getScenario("s05")!! // Boots (M-5 all), Bus fare (M-3 all), Borrow boots (0), Walk (0)
+    val poor = samplePlayer(money = 2L)
+    assertFalse(eng.isChoiceEnabled(s05.choices[0], poor)) // Boots needs 5
+    assertFalse(eng.isChoiceEnabled(s05.choices[1], poor)) // Bus fare needs 3
     assertTrue(eng.isChoiceEnabled(s05.choices[2], poor))
     assertEquals("Not enough money", eng.disabledReason(s05.choices[0], poor))
 
-    val wealthy = samplePlayer(money = 100L)
+    val wealthy = samplePlayer(money = 5L)
     assertTrue(eng.isChoiceEnabled(s05.choices[0], wealthy))
     assertTrue(eng.isChoiceEnabled(s05.choices[1], wealthy))
 
-    // s04 "Ask your parents to help" only costs M-100 in 1 of 2 outcomes -> enabled even at R0.
+    // s04 "Ask your parents to help" only costs M-5 in 1 of 2 outcomes -> enabled even at €0.
     val s04 = eng.getScenario("s04")!!
     val broke = samplePlayer(money = 0L)
     assertTrue(eng.isChoiceEnabled(s04.choices[2], broke))

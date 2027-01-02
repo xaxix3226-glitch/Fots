@@ -1,5 +1,7 @@
 package com.example.domain.model
 
+import com.example.domain.logic.FormationStyle
+import com.example.domain.logic.MatchLineupPlayer
 import com.squareup.moshi.JsonClass
 
 const val SCHOOL_END_AGE: Int = 18
@@ -326,6 +328,33 @@ data class ActiveMatchState(
   val lastSubCheckMinute: Int = 0,
   val subEvents: List<SubEvent> = emptyList(),
   val energyRefund: Int = 0,
+  // Prompts 4 & 5: Starting-11 ratings, team colours, formation IDs, live active lineups & chance engine
+  val teamAttack: Double = 0.0,
+  val teamDefence: Double = 0.0,
+  val oppAttack: Double = 0.0,
+  val oppDefence: Double = 0.0,
+  val teamPrimaryColorArgb: Long = 0xFF1D4ED8L,
+  val teamSecondaryColorArgb: Long = 0xFFFFFFFFL,
+  val oppPrimaryColorArgb: Long = 0xFFB91C1CL,
+  val oppSecondaryColorArgb: Long = 0xFFFFFFFFL,
+  val isHomeMatch: Boolean? = null,
+  val teamFormationId: String = FormationStyle.F_433.id,
+  val oppFormationId: String = FormationStyle.F_433.id,
+  val teamFormMod: Double = 0.0,
+  val oppFormMod: Double = 0.0,
+  val teamTired: Boolean = false,
+  val oppTired: Boolean = false,
+  val oppDefQuality: Double = 12.0,
+  val oppGkQuality: Double = 12.0,
+  val teamDefQuality: Double = 12.0,
+  val teamGkQuality: Double = 12.0,
+  val keeperBaseline: Double = 12.0,
+  val teamLineup: List<MatchLineupPlayer> = emptyList(),
+  val oppLineup: List<MatchLineupPlayer> = emptyList(),
+  val oppSubsUsed: Int = 0,
+  val useLiveStrengthSimulation: Boolean = false,
+  val teamXgCarry: Double = 0.0,
+  val oppXgCarry: Double = 0.0,
 )
 
 @JsonClass(generateAdapter = true)

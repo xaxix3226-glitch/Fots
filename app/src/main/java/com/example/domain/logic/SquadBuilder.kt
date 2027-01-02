@@ -5,6 +5,7 @@ import com.example.domain.model.AttributeKey
 import com.example.domain.model.ClubDefinition
 import com.example.domain.model.Position
 import com.example.domain.model.SaveGame
+import com.example.domain.model.valueOf
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -36,50 +37,57 @@ object SquadBuilder {
       Position.RW, Position.LW, Position.ST, Position.ST,
     )
 
-  private val names: Map<String, Pair<String, String>> =
-    mapOf(
-      "south_africa" to ("Thabo Sipho Lwazi Kagiso Bongani Ayanda Tshepo Mandla Keagan Ruan Sibusiso Neo" to
-        "Dlamini Nkosi Mokoena Khumalo Ndlovu Botha Naidoo Zulu Mahlangu Petersen Sithole Van Wyk"),
-      "england" to ("Jack Harry Oliver Callum Jordan Mason Reece Kyle Lewis Ethan Tyler Aaron" to
-        "Smith Walker Taylor Brown Hughes Carter Bennett Shaw Palmer Foster Ward Cole"),
-      "spain" to ("Pablo Alvaro Sergio Iker Hugo Marcos Javi Dani Adrian Nico Ruben Mario" to
-        "Garcia Lopez Martinez Sanchez Romero Navarro Torres Ramos Gil Serrano Molina Ortega"),
-      "germany" to ("Lukas Leon Finn Jonas Felix Paul Niklas Tim Moritz Jan Elias Max" to
-        "Muller Schmidt Weber Wagner Becker Hoffmann Koch Richter Klein Wolf Braun Vogel"),
-      "france" to ("Lucas Hugo Theo Enzo Mathis Kylian Antoine Yanis Noah Adrien Bastien Ismael" to
-        "Martin Bernard Dubois Moreau Laurent Girard Diallo Fontaine Mercier Blanc Faure Traore"),
-      "italy" to ("Marco Luca Matteo Alessandro Lorenzo Davide Simone Andrea Federico Nicolo Giulio Pietro" to
-        "Rossi Bianchi Romano Ricci Marino Greco Conti Gallo Costa Ferrari Esposito Fontana"),
-      "brazil" to ("Gabriel Lucas Matheus Pedro Joao Rafael Vinicius Caio Bruno Thiago Igor Davi" to
-        "Silva Santos Oliveira Souza Lima Pereira Costa Alves Ribeiro Gomes Rocha Barbosa"),
-      "argentina" to ("Mateo Santiago Lautaro Julian Franco Tomas Facundo Agustin Nahuel Bruno Thiago Lucio" to
-        "Gonzalez Fernandez Rodriguez Alvarez Acosta Benitez Medina Sosa Herrera Aguirre Molina Paz"),
-      "portugal" to ("Joao Diogo Tiago Rui Goncalo Afonso Duarte Martim Rafael Nuno Andre Vasco" to
-        "Silva Santos Ferreira Pereira Costa Carvalho Gomes Lopes Marques Neves Pinto Moura"),
-      "netherlands" to ("Daan Sem Luuk Milan Bram Thijs Jesse Ruben Stijn Noud Sven Teun" to
-        "De Jong Jansen De Vries Bakker Visser Smit Meijer Bos Mulder Kuipers Hendriks Dekker"),
-      "nigeria" to ("Chidi Emeka Tunde Femi Ifeanyi Kelechi Musa Segun Obinna Ahmed Uche Victor" to
-        "Okafor Adeyemi Balogun Eze Okonkwo Ibrahim Ogunleye Nwosu Abubakar Onyeka Adebayo Umar"),
-      "ghana" to ("Kwame Kofi Yaw Kwabena Kojo Akwasi Ebo Fiifi Nana Kwadwo Yoofi Paa" to
-        "Mensah Owusu Boateng Asante Appiah Osei Agyeman Addo Sarpong Amoah Frimpong Tetteh"),
-    )
-
   private val styles = listOf("Attacking", "Possession", "Counter-attack", "High press", "Defensive", "Direct")
 
   fun build(save: SaveGame, club: ClubDefinition, league: AcademyLeague): Squad {
+    val savedSquad = save.clubSquad
+    if (savedSquad != null && savedSquad.clubId == club.id && savedSquad.players.isNotEmpty()) {
+      val level = com.example.domain.model.SquadLevel.forSave(save)
+      val savedCoach = savedSquad.coachAt(level)
+      val row = league.table.firstOrNull { it.clubId == club.id }
+      val levelPlayers = savedSquad.playersAt(level)
+      if (savedCoach != null && levelPlayers.isNotEmpty()) {
+        val goalkeeping = AttributeKey.entries.filter { it.group.name == "GOALKEEPING" }.toSet()
+        return Squad(
+          clubName = club.name,
+          coach =
+            Coach(
+              name = savedCoach.name,
+              age = savedCoach.age,
+              style = savedCoach.style,
+              won = if (savedCoach.won + savedCoach.drawn + savedCoach.lost > 0) savedCoach.won else row?.won ?: 0,
+              drawn = if (savedCoach.won + savedCoach.drawn + savedCoach.lost > 0) savedCoach.drawn else row?.drawn ?: 0,
+              lost = if (savedCoach.won + savedCoach.drawn + savedCoach.lost > 0) savedCoach.lost else row?.lost ?: 0,
+            ),
+          teammates =
+            levelPlayers.mapIndexed { idx, p ->
+              val attrMap =
+                AttributeKey.entries
+                  .filter { p.position == Position.GK || it !in goalkeeping }
+                  .mapNotNull { key ->
+                    p.attributes.valueOf(key)?.let { key to it.value }
+                  }.toMap()
+              Teammate(
+                number = if (p.shirtNumber > 0) p.shirtNumber else idx + 2,
+                name = p.name,
+                position = p.position,
+                age = p.age,
+                attributes = attrMap,
+                appearances = p.seasonStats.appearances,
+                goals = p.seasonStats.goals,
+                assists = p.seasonStats.assists,
+                averageRating = p.seasonStats.averageRating,
+              )
+            },
+        )
+      }
+    }
     val player = save.player
     val rng = Random("${player.name}:${club.id}".hashCode().toLong())
-    val (firsts, lasts) = names[club.nationId] ?: names.getValue("england")
-    val firstNames = firsts.split(' ')
-    // Two-word surnames such as "Van Wyk" and "De Jong" stay together.
-    val lastNames = lasts.replace("Van ", "Van_").replace("De ", "De_").split(' ').map { it.replace('_', ' ') }
     val used = mutableSetOf(player.name)
     fun newName(): String {
-      var name: String
-      do {
-        name = "${firstNames[rng.nextInt(firstNames.size)]} ${lastNames[rng.nextInt(lastNames.size)]}"
-      } while (!used.add(name))
-      return name
+      val (f, l) = WorldNameBank.pickUniqueName(club.nationId, used, rng)
+      return "$f $l"
     }
 
     val row = league.table.firstOrNull { it.clubId == club.id }

@@ -265,7 +265,7 @@ fun PlannerScreen(
             EffortRow(
               label = stringResource(id = R.string.label_effort_job),
               value = stringResource(id = R.string.label_effort_points_value_format, plan.jobPoints),
-              subtitle = "${activeJob.name} · R$expectedPay/mo · max $JOB_EFFORT_MAX pts",
+              subtitle = "${activeJob.name} · €${expectedPay}/mo · max $JOB_EFFORT_MAX pts",
               onClick = { numberDialogKind = NumberDialogKind.JOB },
               testTag = "planner_row_job",
             )
@@ -472,7 +472,7 @@ fun PlannerScreen(
         currentCount = plan.jobPoints
         maxCount = (plan.jobPoints + pointsLeft).coerceIn(0, JOB_EFFORT_MAX)
         val basePay = activeJob?.monthlyPay ?: 0L
-        labelForValue = { pts -> "$pts pts (R${(basePay * pts) / 3L}/mo)" }
+        labelForValue = { pts -> "$pts pts (€${(basePay * pts) / 3L}/mo)" }
         onPicked = onSetJobPoints
       }
       NumberDialogKind.STREET_MATCH -> {

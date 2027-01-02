@@ -1,5 +1,6 @@
 package com.example.domain.logic
 
+import com.example.domain.model.AcademyTier
 import com.example.domain.model.ActiveSponsorContract
 import com.example.domain.model.BondStatus
 import com.example.domain.model.INBOX_NON_OFFER_RETENTION_MONTHS
@@ -26,9 +27,9 @@ import kotlin.random.Random
  */
 object InboxEngine {
 
-  /** Exact Prompt 22 paid sponsor formula rounded to whole rand. */
+  /** Exact Prompt 22 paid sponsor formula converted to whole euros (R20 = €1). */
   fun paidSponsorMonthlyPay(reputation: Int): Long =
-    (2000.0 * (reputation.toDouble() / 40.0)).roundToLong().coerceAtLeast(0L)
+    ((100.0 * reputation.toDouble()) / 40.0).roundToLong().coerceAtLeast(0L)
 
   fun addMonthsIso(dateIso: String, monthsToAdd: Int): String =
     Stage7Engine.addMonths(dateIso, monthsToAdd)
@@ -106,10 +107,15 @@ object InboxEngine {
     val monthKey = dateIso.take(7)
     val monthLabel = GameCalendar.formatMonthYear(dateIso)
     val isPro = ensured.signedProContract != null || ensured.proCareer != null
+    val isAcademy =
+      !isPro && (ensured.clubId != null || ensured.player.academyTier == AcademyTier.MID || ensured.player.academyTier == AcademyTier.HIGH)
+    val hasClubStaff = isPro || isAcademy
+    val doctorSender = if (hasClubStaff) "Club Doctor" else "Doctor"
+    val fitnessSender = if (hasClubStaff) "Fitness Coach" else "Fitness"
     val inbox = pruneMessages(ensured.inbox, dateIso)
 
-    // Avoid duplicating monthly rolls if already generated for this calendar month.
-    if (inbox.lastGeneratedMonthKey == monthKey && teamNewsLine == null && schoolReportSummary == null && coachSelected == null && recoveredInjuryNames.isEmpty()) {
+    // Generate once per calendar month and never reroll on reopen.
+    if (inbox.lastGeneratedMonthKey == monthKey) {
       return ensured.copy(inbox = inbox)
     }
 
@@ -130,7 +136,7 @@ object InboxEngine {
           id = "doc_inj_${inj.id}_$monthKey",
           tab = InboxTab.PROFESSIONAL,
           category = InboxCategory.DOCTOR,
-          sender = "Club Doctor",
+          sender = doctorSender,
           title = "Injury update",
           body = "You have a ${inj.name}. About ${inj.daysRemaining} days out.",
           dateIso = dateIso,
@@ -145,7 +151,7 @@ object InboxEngine {
           id = "doc_clear_${monthKey}_$idx",
           tab = InboxTab.PROFESSIONAL,
           category = InboxCategory.DOCTOR,
-          sender = "Club Doctor",
+          sender = doctorSender,
           title = "Medical clearance",
           body = "You're cleared to train.",
           dateIso = dateIso,
@@ -162,7 +168,7 @@ object InboxEngine {
           id = "fit_tired_$monthKey",
           tab = InboxTab.PROFESSIONAL,
           category = InboxCategory.FITNESS,
-          sender = "Fitness Coach",
+          sender = fitnessSender,
           title = "Fatigue warning",
           body = "You're running on empty. Rest.",
           dateIso = dateIso,
@@ -172,8 +178,8 @@ object InboxEngine {
       )
     }
 
-    // 3. COACH (priority 3)
-    if (!isPro && ensured.relationships.headCoachNoticed && !hcMsgSent && ensured.relationships.headCoach != null) {
+    // 3. COACH (priority 3) — academy only
+    if (isAcademy && ensured.relationships.headCoachNoticed && !hcMsgSent && ensured.relationships.headCoach != null) {
       val hc = ensured.relationships.headCoach!!
       hcMsgSent = true
       candidates.add(
@@ -196,7 +202,7 @@ object InboxEngine {
         )
       )
     }
-    if (!isPro && coachSelected != null && ensured.relationships.academyCoach != null) {
+    if (isAcademy && coachSelected != null && ensured.relationships.academyCoach != null) {
       val coach = ensured.relationships.academyCoach!!
       candidates.add(
         InboxMessage(
@@ -213,8 +219,8 @@ object InboxEngine {
       )
     }
 
-    // 4. SCHOOL (priority 4): report cards go in Personal
-    if (!isPro && schoolReportSummary != null) {
+    // 4. SCHOOL (priority 4): report cards go in Personal (skipped while SchoolRules.frozen)
+    if (!isPro && !SchoolRules.frozen && schoolReportSummary != null) {
       candidates.add(
         InboxMessage(
           id = "school_report_$monthKey",
@@ -230,8 +236,8 @@ object InboxEngine {
       )
     }
 
-    // 5. TEAM NEWS (priority 5)
-    if (!teamNewsLine.isNullOrBlank()) {
+    // 5. TEAM NEWS (priority 5) — academy only inside monthly generation
+    if (isAcademy && !teamNewsLine.isNullOrBlank()) {
       candidates.add(
         InboxMessage(
           id = "team_news_${monthKey}_${nextSeq()}",
@@ -401,7 +407,7 @@ object InboxEngine {
           category = InboxCategory.OFFER_SPONSOR,
           sender = "Kit Sponsor",
           title = "Sponsorship offer",
-          body = "Paid deal: R$pay/month for 12 months.",
+          body = "Paid deal: €$pay/month for 12 months.",
           dateIso = dateIso,
           monthLabel = monthLabel,
           isOffer = true,
@@ -504,6 +510,30 @@ object InboxEngine {
         messages = (listOf(msg) + inbox.messages).sortedByDescending { it.sequenceNumber },
         nextSequenceNumber = inbox.nextSequenceNumber + 1L,
       )
+    )
+  }
+
+  /**
+   * Formats resultWord and scoreText and appends a team news message after a league match.
+   */
+  fun addLeagueMatchTeamNews(
+    save: SaveGame,
+    clubName: String,
+    opponentName: String,
+    teamGoals: Int,
+    oppGoals: Int,
+  ): SaveGame {
+    val resultWord =
+      when {
+        teamGoals > oppGoals -> "beat $opponentName"
+        teamGoals < oppGoals -> "lost to $opponentName"
+        else -> "drew with $opponentName"
+      }
+    return addTeamNewsMessage(
+      save = save,
+      clubName = clubName,
+      resultWord = resultWord,
+      scoreText = "$teamGoals–$oppGoals",
     )
   }
 
@@ -630,7 +660,7 @@ object InboxEngine {
             )
           )
         )
-        outcome = "Signed sponsorship deal: R$pay/month for 12 months."
+        outcome = "Signed sponsorship deal: €$pay/month for 12 months."
         nextMsg = msg.copy(selectedChoiceId = choiceId, replyOutcomeText = outcome, unread = false)
       }
       InboxChoiceType.SPONSOR_NEGOTIATE -> {
@@ -639,18 +669,18 @@ object InboxEngine {
         when {
           roll < 0.50 -> {
             val boosted = (msg.sponsorMonthlyPay * 1.20).roundToLong()
-            outcome = "Sponsor improved the offer to R$boosted/month!"
+            outcome = "Sponsor improved the offer to €$boosted/month!"
             nextMsg = msg.copy(
               sponsorMonthlyPay = boosted,
               sponsorNegotiated = true,
-              body = "Revised deal: R$boosted/month for 12 months.",
+              body = "Revised deal: €$boosted/month for 12 months.",
               choices = msg.choices.filterNot { it.type == InboxChoiceType.SPONSOR_NEGOTIATE },
               replyOutcomeText = outcome,
               unread = false,
             )
           }
           roll < 0.90 -> {
-            outcome = "Sponsor kept the offer at R${msg.sponsorMonthlyPay}/month."
+            outcome = "Sponsor kept the offer at €${msg.sponsorMonthlyPay}/month."
             nextMsg = msg.copy(
               sponsorNegotiated = true,
               choices = msg.choices.filterNot { it.type == InboxChoiceType.SPONSOR_NEGOTIATE },

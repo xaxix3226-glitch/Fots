@@ -20,9 +20,9 @@ enum class ClubTier(
   val baseMonthlyWage: Long,
   val academyTrainingMultiplier: Double,
 ) {
-  C("Local (C)", 0.0, 6.3, 3_000L, 1.0),
-  B("Mid-tier (B)", 1.5, 6.8, 12_000L, 1.25),
-  A("High-tier (A)", 3.0, 7.3, 40_000L, 1.5);
+  C("Local (C)", 0.0, 6.3, 150L, 1.0),
+  B("Mid-tier (B)", 1.5, 6.8, 600L, 1.25),
+  A("High-tier (A)", 3.0, 7.3, 2_000L, 1.5);
 
   fun toAcademyTier(): AcademyTier =
     when (this) {

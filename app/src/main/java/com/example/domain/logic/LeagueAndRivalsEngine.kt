@@ -202,9 +202,11 @@ object LeagueAndRivalsEngine {
   fun pickLeagueClubs(
     allClubs: List<ClubDefinition>,
     playerClub: ClubDefinition,
+    targetTeamCount: Int = 8,
     seed: Long,
   ): List<ClubDefinition> {
     val rng = Random(seed xor 0x517CC1B727220A95UL.toLong())
+    val opponentsNeeded = targetTeamCount - 1
     val sameDivisionOpponents =
       allClubs
         .filter { club ->
@@ -216,10 +218,10 @@ object LeagueAndRivalsEngine {
         }
         .distinctBy { it.id }
         .shuffled(rng)
-        .take(7)
+        .take(opponentsNeeded)
         .toMutableList()
 
-    if (sameDivisionOpponents.size < 7) {
+    if (sameDivisionOpponents.size < opponentsNeeded) {
       val usedNames = (allClubs.map { it.name } + playerClub.name).toMutableSet()
       val divTag =
         if (playerClub.nationId == "england" && playerClub.tier == ClubTier.B) {
@@ -229,7 +231,7 @@ object LeagueAndRivalsEngine {
         }
       var syntheticIdx = 1
       for (candidateName in SYNTHETIC_CLUB_NAMES) {
-        if (sameDivisionOpponents.size >= 7) break
+        if (sameDivisionOpponents.size >= opponentsNeeded) break
         val finalName =
           if (candidateName !in usedNames) {
             candidateName
@@ -250,7 +252,7 @@ object LeagueAndRivalsEngine {
           )
         )
       }
-      while (sameDivisionOpponents.size < 7) {
+      while (sameDivisionOpponents.size < opponentsNeeded) {
         val fallbackName = "${playerClub.tier.name} Academy $syntheticIdx"
         sameDivisionOpponents.add(
           ClubDefinition(
@@ -266,15 +268,39 @@ object LeagueAndRivalsEngine {
       }
     }
 
-    return listOf(playerClub) + sameDivisionOpponents.take(7)
+    return listOf(playerClub) + sameDivisionOpponents.take(opponentsNeeded)
+  }
+
+  fun generateRoundSlots(totalRounds: Int): List<LeagueWeekSlot> {
+    val months = listOf(8, 9, 10, 11, 12, 1, 2, 3, 4, 5)
+    val weeks = listOf(1, 2, 3, 4)
+    val allSlots = mutableListOf<LeagueWeekSlot>()
+    for (m in months) {
+      for (w in weeks) {
+        allSlots.add(LeagueWeekSlot(m, w))
+      }
+    }
+    if (totalRounds <= allSlots.size) {
+      val step = allSlots.size.toDouble() / totalRounds.toDouble()
+      return (0 until totalRounds).map { idx -> allSlots[(idx * step).toInt().coerceIn(0, allSlots.lastIndex)] }
+    } else {
+      val result = mutableListOf<LeagueWeekSlot>()
+      var idx = 0
+      while (result.size < totalRounds) {
+        result.add(allSlots[idx % allSlots.size])
+        idx++
+      }
+      return result
+    }
   }
 
   /**
-   * Builds an 8-club academy league season using the circle round-robin algorithm:
-   * - 7 opponents × 4 meetings (2 home, 2 away) = 28 matches per club
-   * - 28 rounds across Aug–May (112 total fixtures; none in June or July)
-   * - If [isMidSeasonJanJoin] is true (new career starting in Jan–May), simulates
-   *   the 14 Aug–Dec rounds before user arrival with no fabricated user stats.
+   * Builds an academy or senior league season using the circle round-robin algorithm.
+   * When [useAgeGroupLeagueSize] or [isSenior] is true:
+   * U13, U15, U16: 12 clubs, double round-robin (22 matches).
+   * U19: 16 clubs, double round-robin (30 matches).
+   * U21 & Senior: 20 clubs, double round-robin (38 matches).
+   * Otherwise (legacy): 8 clubs, 28 matches (112 fixtures).
    */
   fun createLeagueSeason(
     save: SaveGame,
@@ -284,15 +310,33 @@ object LeagueAndRivalsEngine {
     isMidSeasonJanJoin: Boolean = false,
     seed: Long,
     ageGroup: AgeGroup? = null,
+    isSenior: Boolean = false,
+    customTargetTeamCount: Int? = null,
+    useAgeGroupLeagueSize: Boolean = false,
   ): LeagueSeasonRecord {
+    val isLegacy = !useAgeGroupLeagueSize && !isSenior && customTargetTeamCount == null
     val targetGroup = ageGroup ?: save.effectivePlayingAgeGroup
-    val strengthAge = AgeGroup.effectiveStrengthAge(save.player.age, targetGroup)
-    val clubs = pickLeagueClubs(allClubs, playerClub, seed)
+    val strengthAge = if (isSenior) 24 else AgeGroup.effectiveStrengthAge(save.player.age, targetGroup)
+    val targetTeamCount =
+      customTargetTeamCount ?: if (isLegacy) {
+        8
+      } else if (isSenior) {
+        val divCount = allClubs.count { !it.legacy && it.nationId == playerClub.nationId && it.tier == playerClub.tier }
+        if (divCount >= 12) divCount else 20
+      } else {
+        when (targetGroup) {
+          AgeGroup.U13, AgeGroup.U15, AgeGroup.U16 -> 12
+          AgeGroup.U19 -> 16
+          AgeGroup.U21 -> 20
+        }
+      }
+
+    val clubs = pickLeagueClubs(allClubs, playerClub, targetTeamCount = targetTeamCount, seed = seed)
     val clubIds = clubs.map { it.id }
     val clubNames = clubs.associate { it.id to it.name }
     val clubTiers = clubs.associate { it.id to it.tier }
 
-    // Circle method round-robin for 8 clubs -> 7 rounds per cycle.
+    // Circle method round-robin.
     val rotatingIds = if (clubIds.size % 2 == 0) clubIds else clubIds + "BYE"
     val n = rotatingIds.size
     val half = n / 2
@@ -312,15 +356,19 @@ object LeagueAndRivalsEngine {
       order = listOf(order[0], order.last()) + order.subList(1, n - 1)
     }
 
-    // 4 cycles: normal, reversed, normal, reversed -> 2H & 2A per opponent = 28 rounds.
+    val totalCycles = if (isLegacy) 4 else 2
+    val totalRoundsCount = (clubIds.size - 1) * totalCycles
+    val roundSlots = if (isLegacy) SEASON_ROUND_SLOTS else generateRoundSlots(totalRoundsCount)
+
     val fixtures = mutableListOf<LeagueFixture>()
     var matchCounter = 1
     val seasonId = seasonIdFor(startYear)
     var roundIndex = 0
-    repeat(4) { cycle ->
+    repeat(totalCycles) { cycle ->
       val flip = cycle % 2 == 1
       for (round in baseRounds) {
-        val slot = SEASON_ROUND_SLOTS[roundIndex.coerceIn(0, SEASON_ROUND_SLOTS.lastIndex)]
+        if (roundIndex >= roundSlots.size) break
+        val slot = roundSlots[roundIndex]
         val calYear = if (slot.monthNumber >= 8) startYear else startYear + 1
         val monthDate = "%04d-%02d-01".format(calYear, slot.monthNumber)
         for ((h, a) in round) {
@@ -384,7 +432,7 @@ object LeagueAndRivalsEngine {
       awardWinners = emptyMap(),
       awardStandings = emptyList(),
       completed = false,
-      ageGroup = targetGroup,
+      ageGroup = if (isSenior) null else targetGroup,
     )
 
     if (isMidSeasonJanJoin) {
@@ -787,26 +835,79 @@ object LeagueAndRivalsEngine {
     val rng = Random(seed xor (matchId.hashCode().toLong() * 0xBF58476D1CE4E5B9UL.toLong()))
     val homeSquad = season.allPlayers.filter { it.teamId == fx.homeClubId }
     val awaySquad = season.allPlayers.filter { it.teamId == fx.awayClubId }
-    val homeStr = if (homeSquad.isEmpty()) 10.0 else homeSquad.map { it.strength }.average()
-    val awayStr = if (awaySquad.isEmpty()) 10.0 else awaySquad.map { it.strength }.average()
 
-    val hGoals = homeGoalsOverride ?: sampleGoals(1.35 + (homeStr - awayStr) * 0.14, rng)
-    val aGoals = awayGoalsOverride ?: sampleGoals(1.15 + (awayStr - homeStr) * 0.14, rng)
+    fun formModFor(clubId: String): Double {
+      val last5 = season.table.firstOrNull { it.clubId == clubId }?.lastFive.orEmpty()
+      if (last5.isEmpty()) return 0.0
+      val pts = last5.sumOf { if (it == "W") 1.0 else if (it == "L") -1.0 else 0.0 } / last5.size
+      return (pts * MatchStrengthEngine.FORM_MOD_LIMIT).coerceIn(-MatchStrengthEngine.FORM_MOD_LIMIT, MatchStrengthEngine.FORM_MOD_LIMIT)
+    }
 
-    val outcome =
-      simulateMatchDetails(
-        homeSquad = homeSquad,
-        awaySquad = awaySquad,
-        homeGoals = hGoals,
-        awayGoals = aGoals,
-        rng = rng,
-        userStatLine = userStatLine,
-        userIsHome = userIsHome,
-        knownHomeScorers = knownHomeScorers,
-        knownHomeAssisters = knownHomeAssisters,
-        knownAwayScorers = knownAwayScorers,
-        knownAwayAssisters = knownAwayAssisters,
-      )
+    val outcome: SimulatedMatchOutcome =
+      if (homeGoalsOverride == null && awayGoalsOverride == null) {
+        val homeLineup =
+          MatchStrengthEngine.selectMatchdaySquadFromRivals(
+            rivals = homeSquad,
+            formation = FormationStyle.forClub(fx.homeClubId),
+            fallbackTargetStrength = if (homeSquad.isEmpty()) 10 else homeSquad.map { it.strength }.average().roundToInt(),
+            teamId = fx.homeClubId,
+          )
+        val awayLineup =
+          MatchStrengthEngine.selectMatchdaySquadFromRivals(
+            rivals = awaySquad,
+            formation = FormationStyle.forClub(fx.awayClubId),
+            fallbackTargetStrength = if (awaySquad.isEmpty()) 10 else awaySquad.map { it.strength }.average().roundToInt(),
+            teamId = fx.awayClubId,
+          )
+        val leagueKeeperBaseline =
+          MatchStrengthEngine.leagueStarterKeeperBaselineFromRivals(
+            season.allPlayers.groupBy { it.teamId }
+          )
+        val fullRes =
+          MatchStrengthEngine.simulateFullMatch(
+            homeClubId = fx.homeClubId,
+            awayClubId = fx.awayClubId,
+            initialHomeLineup = homeLineup,
+            initialAwayLineup = awayLineup,
+            rng = rng,
+            isNeutralVenue = false,
+            homeFormMod = formModFor(fx.homeClubId),
+            awayFormMod = formModFor(fx.awayClubId),
+            homeTired = fx.roundIndex >= 20 && rng.nextDouble() < 0.12,
+            awayTired = fx.roundIndex >= 20 && rng.nextDouble() < 0.12,
+            keeperBaseline = leagueKeeperBaseline,
+            maxSubs = if (season.ageGroup in setOf(AgeGroup.U13, AgeGroup.U15, AgeGroup.U16)) 9 else 5,
+            userStatLine = userStatLine,
+            userIsHome = userIsHome,
+          )
+        SimulatedMatchOutcome(
+          homeGoals = fullRes.homeGoals,
+          awayGoals = fullRes.awayGoals,
+          homeScorers = fullRes.homeScorers,
+          homeAssisters = fullRes.homeAssisters,
+          awayScorers = fullRes.awayScorers,
+          awayAssisters = fullRes.awayAssisters,
+          playerLines = fullRes.playerLines,
+        )
+      } else {
+        val homeStr = if (homeSquad.isEmpty()) 10.0 else homeSquad.map { it.strength }.average()
+        val awayStr = if (awaySquad.isEmpty()) 10.0 else awaySquad.map { it.strength }.average()
+        val hGoals = homeGoalsOverride ?: sampleGoals(1.35 + (homeStr - awayStr) * 0.14, rng)
+        val aGoals = awayGoalsOverride ?: sampleGoals(1.15 + (awayStr - homeStr) * 0.14, rng)
+        simulateMatchDetails(
+          homeSquad = homeSquad,
+          awaySquad = awaySquad,
+          homeGoals = hGoals,
+          awayGoals = aGoals,
+          rng = rng,
+          userStatLine = userStatLine,
+          userIsHome = userIsHome,
+          knownHomeScorers = knownHomeScorers,
+          knownHomeAssisters = knownHomeAssisters,
+          knownAwayScorers = knownAwayScorers,
+          knownAwayAssisters = knownAwayAssisters,
+        )
+      }
 
     val cleanSheets = mutableSetOf<String>()
     if (outcome.awayGoals == 0) cleanSheets.add(fx.homeClubId)

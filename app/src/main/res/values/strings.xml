@@ -104,13 +104,13 @@
     <string name="action_resume_tournament">Resume tournament</string>
     <string name="label_form">Form</string>
     <string name="label_money">Money</string>
-    <string name="label_money_format">R%1$d</string>
+    <string name="label_money_format">€%1$d</string>
     <string name="label_happiness">Happiness</string>
     <string name="label_school">School</string>
     <string name="label_school_blocked_note">School below 40 blocks tournaments until 45.</string>
     <string name="label_locked_job_suffix">Job · locked</string>
     <string name="label_report_finances">Finances &amp; life</string>
-    <string name="label_report_money_delta_format">+R%1$d (Allowance R%2$d · Job R%3$d)</string>
+    <string name="label_report_money_delta_format">+€%1$d (Allowance €%2$d · Job €%3$d)</string>
     <string name="label_report_reputation_format">Reputation %1$s%2$d</string>
     <string name="label_report_activity_format">Matches: %1$d · Challenges: %2$d</string>
     <string name="label_report_card_title">%1$s report card</string>
@@ -131,8 +131,8 @@
     <string name="label_match_shootout_loss">Lost on penalties</string>
     <string name="label_match_commentary">Commentary</string>
     <string name="label_tournament_no_offers">No tournament offers this month.</string>
-    <string name="label_tournament_offer_meta_format">%1$d days · Entry R%2$d</string>
-    <string name="label_tournament_prizes_format">Winner R%1$d · Runner-up R%2$d</string>
+    <string name="label_tournament_offer_meta_format">%1$d days · Entry €%2$d</string>
+    <string name="label_tournament_prizes_format">Winner €%1$d · Runner-up €%2$d</string>
     <string name="action_enter">Enter</string>
     <string name="label_tournament_day_format">Day %1$d of %2$d</string>
     <string name="label_tournament_final">Final</string>
@@ -146,7 +146,7 @@
     <string name="action_accept_job">Take job</string>
     <string name="label_job_offers">This month\'s offers</string>
     <string name="label_job_no_offers">No job offers right now.</string>
-    <string name="label_job_meta_format">%1$d slots · R%2$d/mo · %3$d energy/slot</string>
+    <string name="label_job_meta_format">%1$d slots · €%2$d/mo · %3$d energy/slot</string>
     <string name="label_job_min_school_format">Requires school %1$d+</string>
     <string name="label_job_leadership_bonus">+Leadership monthly</string>
     <string name="label_jobs_age_locked">Jobs unlock at age 15.</string>
@@ -171,7 +171,7 @@
     <string name="label_academy_warning_badge">Academy warning: improve trust before June.</string>
     <string name="label_promise_badge">Written pro contract promise active</string>
     <string name="label_pro_offer_title">First pro contract offer</string>
-    <string name="label_pro_offer_wage_format">R%1$d / month</string>
+    <string name="label_pro_offer_wage_format">€%1$d / month</string>
     <string name="label_pro_promise_honoured">Written promise honoured!</string>
     <string name="action_accept">Accept</string>
     <string name="action_ask_for_more">Ask for more</string>
@@ -186,7 +186,7 @@
     <string name="label_trial_invites_header">Scout invites</string>
     <string name="label_open_trials_header">Open trials</string>
     <string name="label_no_open_trials">No open trials this month.</string>
-    <string name="label_trial_meta_format">%1$s · %2$s · Cost R%3$d</string>
+    <string name="label_trial_meta_format">%1$s · %2$s · Cost €%3$d</string>
     <string name="label_trial_valid_until_format">Valid until %1$s</string>
     <string name="action_attend_trial">Attend</string>
     <string name="label_active_trial_title">Active Trial · %1$s</string>
@@ -266,7 +266,7 @@
     <string name="label_match_moment_ratings">Moment ratings</string>
     <string name="label_match_work_harder_cost">Work harder: -5 extra energy</string>
     <string name="label_match_kickoff_ready">Ready for kick off</string>
-    <string name="label_match_tightly_marked">Tightly marked — Top 3 league scorer (-6% shots, +6% passes)</string>
+    <string name="label_match_tightly_marked" formatted="false">Tightly marked — Top 3 league scorer (-6% shots, +6% passes)</string>
     <string name="screen_messages_title">Messages</string>
     <string name="action_messages">Messages</string>
     <string name="action_messages_unread_format">Messages (%1$d)</string>
@@ -281,7 +281,7 @@
     <string name="label_pro_slots">Slots (4 per week)</string>
     <string name="label_pro_plan_repeats_note">Repeats every week (4x in Jun/Jul off-season).</string>
     <string name="screen_pro_planner_title">Weekly Plan</string>
-    <string name="label_report_pro_wage_format">Wage earned: +R%1$d</string>
+    <string name="label_report_pro_wage_format">Wage earned: +€%1$d</string>
     <string name="label_pro_free_agent">Free agent</string>
     <string name="label_pro_on_loan_format">On loan from %1$s</string>
     <string name="label_pro_contract_until_format">Contract ends June %1$d</string>
@@ -324,6 +324,7 @@
     <string name="tab_league_table">Table</string>
     <string name="tab_league_fixtures">Fixtures</string>
     <string name="tab_league_stats">Stats</string>
+    <string name="tab_league_player_stats">Player Stats</string>
     <string name="tab_league_my_stats">My stats</string>
     <string name="label_league_no_season">No active league season yet. Play your next August–May league week to start.</string>
     <string name="label_season_award_winners">Season awards</string>
@@ -403,7 +404,9 @@
     <string name="label_effort_injury_risk_format">+%1$d%% injury risk</string>
     <string name="label_effort_rest_sub_format">+%1$d energy/pt</string>
     <string name="label_effort_friends_sub">Happiness &amp; all active bonds</string>
-    <string name="label_effort_job_sub_format">R%1$d/mo · max 5 pts</string>
+    <string name="label_effort_job_sub_format">€%1$d/mo · max 5 pts</string>
     <string name="label_effort_match_cost_sub">2 pts per match</string>
     <string name="label_effort_challenge_cost_sub">2 pts per challenge</string>
+    <string name="label_match_attack">Attack</string>
+    <string name="label_match_defence">Defence</string>
 </resources>
